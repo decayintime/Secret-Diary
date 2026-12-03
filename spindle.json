@@ -1,0 +1,19 @@
+{
+"version": "1.0.0",
+"name": "Secret Diary",
+"identifier": "secret_diary",
+"author": "decayintime",
+"github": "https://github.com/decayintime/SecretDiary-Lumiverse",
+"homepage": "https://github.com/decayintime/SecretDiary-Lumiverse",
+"description": "Baroque parchment journal of your character's private, unspoken thoughts after emotional scenes—stored safely outside your chat context.",
+"permissions": [
+"characters",
+"chats",
+"chat_mutation",
+"generation",
+"images"
+],
+"entry_backend": "dist/backend.js",
+"entry_frontend": "dist/frontend.js",
+"minimum_lumiverse_version": "1.0.0"
+}
