@@ -1,15 +1,15 @@
 /**
- * Secret Diary — Lumiverse Spindle Frontend
+ * Secret Diary — Lumiverse Spindle Frontend (v1.1.0)
  *
- * - All settings (Theme, Reading Mode, Chapter Size, Connection Profile,
- *   Auto-Write, Custom Background Art) live inside the Lumiverse Drawer Tab
- *   so the Diary overlay itself looks like a pure, uncluttered journal.
- * - Two reading modes: Book (Page-Turning with swipe + turn animations) & Scroll.
- * - Automatic Roman-numeral Chapters grouping every N entries.
+ * - Lives directly in the Chat Composer bar via `ctx.ui.registerInputBarAction` (zero sidebar tabs!)
+ * - Optional floating mini-pill (default Off, toggleable inside Diary Settings)
+ * - Pure, uncluttered journal view with a clean gear (⚙) button in the header to flip into Settings
+ * - Book Page-Turn mode (with swipe gestures & chapter pills) + Scroll mode + Roman-numeral Chapters
+ * - Prompt Injection toggle (Found the Diary / Private Continuity) + 1-tap 📌 Pin to Prompt per entry
  */
 
 const QUILL_ICON_SVG =
-  '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">' +
+  '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">' +
   '<path d="M20.24 12.24a6 6 0 0 0-8.49-8.49L5 10.5V19h8.5z"/>' +
   '<line x1="16" y1="8" x2="2" y2="22"/>' +
   '<line x1="17.5" y1="15" x2="9" y2="15"/>' +
@@ -18,6 +18,12 @@ const QUILL_ICON_SVG =
 const CLOSE_SVG =
   '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">' +
   '<path d="M18 6 6 18M6 6l12 12"/>' +
+  '</svg>';
+
+const GEAR_SVG =
+  '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+  '<circle cx="12" cy="12" r="3"/>' +
+  '<path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>' +
   '</svg>';
 
 const BOOK_ICON_SVG =
@@ -67,6 +73,7 @@ const FONT_LINK =
 type DiaryTheme = 'baroque' | 'modern' | 'noir' | 'rose';
 type EntryStyle = 'diary' | 'monologue' | 'letter';
 type ViewMode = 'pages' | 'scroll';
+type InjectMode = 'found' | 'memory';
 
 const THEMES: Array<{ id: DiaryTheme; label: string }> = [
   { id: 'baroque', label: 'Baroque' },
@@ -82,189 +89,7 @@ const STYLE_META: Record<EntryStyle, { label: string; cta: string }> = {
 };
 
 const STYLE_CSS = `
-/* ---------- Drawer Settings Panel ---------- */
-.sdry-tab {
-  padding: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
-  font-size: 12.5px;
-  color: inherit;
-}
-.sdry-tab * { box-sizing: border-box; }
-.sdry-tab-hero {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.sdry-tab-open {
-  width: 100%;
-  padding: 11px 16px;
-  border-radius: 999px;
-  border: 1px solid rgba(182, 141, 64, 0.75);
-  font-weight: 800;
-  font-size: 13px;
-  cursor: pointer;
-  background: linear-gradient(135deg, #f4ecdd, #d8c096);
-  color: #2b2017;
-  transition: transform 0.14s ease, opacity 0.18s ease;
-}
-.sdry-tab-open:active { transform: scale(0.98); }
-.sdry-tab-ghost {
-  width: 100%;
-  padding: 9px 14px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.04);
-  color: inherit;
-  font-weight: 600;
-  font-size: 12px;
-  cursor: pointer;
-}
-.sdry-tab-card {
-  background: rgba(255, 255, 255, 0.035);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  border-radius: 14px;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.sdry-tab-kicker {
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  opacity: 0.58;
-}
-.sdry-tab-field {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-.sdry-tab-lbl {
-  font-size: 11.5px;
-  font-weight: 600;
-  opacity: 0.85;
-}
-.sdry-tab-seg4 {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 4px;
-  padding: 3px;
-  border-radius: 10px;
-  background: rgba(0, 0, 0, 0.25);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-}
-.sdry-tab-seg2 {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4px;
-  padding: 3px;
-  border-radius: 10px;
-  background: rgba(0, 0, 0, 0.25);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-}
-.sdry-tab-chip {
-  padding: 6px 4px;
-  border-radius: 7px;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  opacity: 0.6;
-  font-size: 11px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: background 0.18s ease, opacity 0.18s ease, color 0.18s ease;
-}
-.sdry-tab-chip.on {
-  background: rgba(212, 175, 106, 0.26);
-  color: #f4dfb5;
-  opacity: 1;
-}
-.sdry-tab-select,
-.sdry-tab-num {
-  width: 100%;
-  padding: 8px 10px;
-  border-radius: 9px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(0, 0, 0, 0.34);
-  color: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  outline: none;
-}
-.sdry-tab-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.sdry-tab-presets {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-.sdry-tab-presets .sdry-tab-chip {
-  flex: 1;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.04);
-}
-.sdry-tab-presets .sdry-tab-chip.on {
-  border-color: rgba(212, 175, 106, 0.55);
-  background: rgba(212, 175, 106, 0.24);
-}
-.sdry-tab-num {
-  width: 62px;
-  text-align: center;
-  padding: 6px;
-}
-.sdry-tab-switch {
-  width: 38px;
-  height: 22px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(0, 0, 0, 0.35);
-  position: relative;
-  cursor: pointer;
-  transition: background 0.2s ease, border-color 0.2s ease;
-}
-.sdry-tab-switch::after {
-  content: "";
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.55);
-  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s ease;
-}
-.sdry-tab-switch.on {
-  background: rgba(212, 175, 106, 0.35);
-  border-color: rgba(212, 175, 106, 0.7);
-}
-.sdry-tab-switch.on::after {
-  transform: translateX(16px);
-  background: #f4dfb5;
-}
-.sdry-tab-note {
-  font-size: 11px;
-  opacity: 0.65;
-  line-height: 1.38;
-  margin: 0;
-}
-.sdry-tab-warn {
-  padding: 8px 10px;
-  border-radius: 9px;
-  background: rgba(217, 165, 65, 0.12);
-  border: 1px solid rgba(217, 165, 65, 0.35);
-  font-size: 11.5px;
-  line-height: 1.4;
-}
-
-/* ---------- Floating Mini-Pill ---------- */
+/* ---------- Optional Floating Mini-Pill ---------- */
 #sdry_pill {
   position: fixed !important;
   z-index: 3530 !important;
@@ -409,6 +234,7 @@ const STYLE_CSS = `
   --sdry-mood-txt: #2f4d5c;
   --sdry-unspoken-bg: rgba(182, 141, 64, 0.1);
   --sdry-unspoken-bar: #b68d40;
+  --sdry-input-bg: rgba(255, 252, 246, 0.88);
   --sdry-seal: #8f2d34;
   --sdry-crest-color: #9e7430;
   --sdry-crest-bg: #f3e6cf;
@@ -437,6 +263,7 @@ const STYLE_CSS = `
   --sdry-mood-txt: #c7d2fe;
   --sdry-unspoken-bg: rgba(244, 114, 182, 0.09);
   --sdry-unspoken-bar: #f472b6;
+  --sdry-input-bg: rgba(0, 0, 0, 0.35);
   --sdry-seal: #ec4899;
   --sdry-crest-color: #a5b4fc;
   --sdry-crest-bg: #161621;
@@ -465,6 +292,7 @@ const STYLE_CSS = `
   --sdry-mood-txt: #e6cb95;
   --sdry-unspoken-bg: rgba(200, 169, 110, 0.08);
   --sdry-unspoken-bar: #c8a96e;
+  --sdry-input-bg: rgba(0, 0, 0, 0.45);
   --sdry-seal: #7f2930;
   --sdry-crest-color: #c8a96e;
   --sdry-crest-bg: #111015;
@@ -493,6 +321,7 @@ const STYLE_CSS = `
   --sdry-mood-txt: #8f3e5a;
   --sdry-unspoken-bg: rgba(181, 88, 119, 0.08);
   --sdry-unspoken-bar: #b55877;
+  --sdry-input-bg: rgba(255, 255, 255, 0.88);
   --sdry-seal: #9d3c5b;
   --sdry-crest-color: #b55877;
   --sdry-crest-bg: #fdf5f7;
@@ -608,9 +437,14 @@ const STYLE_CSS = `
   display: grid !important;
   place-items: center !important;
   cursor: pointer !important;
-  transition: background 0.2s ease, transform 0.14s ease !important;
+  transition: background 0.2s ease, border-color 0.2s ease, transform 0.14s ease !important;
 }
 #sdry_overlay .sdry-icon-btn:active { transform: scale(0.93) !important; }
+#sdry_overlay .sdry-icon-btn.on {
+  background: var(--sdry-chip-on-bg) !important;
+  color: var(--sdry-chip-on-txt) !important;
+  border-color: var(--sdry-border) !important;
+}
 
 #sdry_overlay .sdry-body {
   position: relative !important;
@@ -621,6 +455,41 @@ const STYLE_CSS = `
   flex-direction: column !important;
   gap: 11px !important;
   -webkit-overflow-scrolling: touch !important;
+}
+#sdry_overlay .sdry-pane {
+  display: none !important;
+  flex-direction: column !important;
+  gap: 11px !important;
+}
+#sdry_overlay .sdry-pane.on {
+  display: flex !important;
+}
+
+/* Active Prompt Injection Banner */
+#sdry_overlay .sdry-inject-bar {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  padding: 7px 11px !important;
+  border-radius: 11px !important;
+  background: var(--sdry-mood-bg) !important;
+  border: 1px solid var(--sdry-mood-border) !important;
+  font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif !important;
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+  color: var(--sdry-mood-txt) !important;
+}
+#sdry_overlay .sdry-inject-off {
+  padding: 3px 8px !important;
+  border-radius: 999px !important;
+  border: 1px solid var(--sdry-mood-border) !important;
+  background: transparent !important;
+  color: inherit !important;
+  font-size: 10.5px !important;
+  font-weight: 700 !important;
+  cursor: pointer !important;
+  flex: none !important;
 }
 
 #sdry_overlay .sdry-crest-row {
@@ -638,7 +507,7 @@ const STYLE_CSS = `
   margin: 0 !important;
 }
 
-/* Pure, Minimal Composer Bar */
+/* Pure Composer Bar */
 #sdry_overlay .sdry-composer {
   background: var(--sdry-card) !important;
   border: 1px solid var(--sdry-card-border) !important;
@@ -689,6 +558,125 @@ const STYLE_CSS = `
 }
 #sdry_overlay .sdry-write-btn:active:not(:disabled) { transform: scale(0.98) !important; }
 #sdry_overlay .sdry-write-btn:disabled { opacity: 0.5 !important; cursor: not-allowed !important; }
+
+/* ---------- In-Modal Settings Pane (Hidden Until ⚙ Tapped) ---------- */
+#sdry_overlay .sdry-set-card {
+  background: var(--sdry-card) !important;
+  border: 1px solid var(--sdry-card-border) !important;
+  border-radius: 14px !important;
+  padding: 12px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 10px !important;
+  font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif !important;
+}
+#sdry_overlay .sdry-set-kicker {
+  font-size: 10px !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.1em !important;
+  text-transform: uppercase !important;
+  color: var(--sdry-kicker) !important;
+}
+#sdry_overlay .sdry-set-field {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 5px !important;
+}
+#sdry_overlay .sdry-set-lbl {
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+  color: var(--sdry-text) !important;
+}
+#sdry_overlay .sdry-set-note {
+  font-size: 11px !important;
+  color: var(--sdry-muted) !important;
+  line-height: 1.38 !important;
+}
+#sdry_overlay .sdry-set-row {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+}
+#sdry_overlay .sdry-seg4 {
+  display: grid !important;
+  grid-template-columns: repeat(4, 1fr) !important;
+  gap: 4px !important;
+}
+#sdry_overlay .sdry-seg2 {
+  display: grid !important;
+  grid-template-columns: 1fr 1fr !important;
+  gap: 6px !important;
+}
+#sdry_overlay .sdry-presets {
+  display: flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+}
+#sdry_overlay .sdry-set-chip {
+  flex: 1 !important;
+  padding: 6px 6px !important;
+  border-radius: 8px !important;
+  border: 1px solid var(--sdry-card-border) !important;
+  background: var(--sdry-chip-bg) !important;
+  color: var(--sdry-muted) !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  cursor: pointer !important;
+  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease !important;
+}
+#sdry_overlay .sdry-set-chip.on {
+  background: var(--sdry-chip-on-bg) !important;
+  color: var(--sdry-chip-on-txt) !important;
+  border-color: var(--sdry-border) !important;
+}
+#sdry_overlay .sdry-select,
+#sdry_overlay .sdry-num {
+  width: 100% !important;
+  padding: 8px 10px !important;
+  border-radius: 9px !important;
+  border: 1px solid var(--sdry-card-border) !important;
+  background: var(--sdry-input-bg) !important;
+  color: var(--sdry-text) !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  outline: none !important;
+}
+#sdry_overlay .sdry-num {
+  width: 60px !important;
+  text-align: center !important;
+  padding: 6px !important;
+}
+#sdry_overlay .sdry-switch {
+  width: 40px !important;
+  height: 22px !important;
+  border-radius: 999px !important;
+  border: 1px solid var(--sdry-card-border) !important;
+  background: var(--sdry-chip-bg) !important;
+  position: relative !important;
+  cursor: pointer !important;
+  flex: none !important;
+  transition: background 0.2s ease, border-color 0.2s ease !important;
+}
+#sdry_overlay .sdry-switch::after {
+  content: "" !important;
+  position: absolute !important;
+  top: 2px !important;
+  left: 2px !important;
+  width: 16px !important;
+  height: 16px !important;
+  border-radius: 50% !important;
+  background: var(--sdry-muted) !important;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s ease !important;
+}
+#sdry_overlay .sdry-switch.on {
+  background: var(--sdry-chip-on-bg) !important;
+  border-color: var(--sdry-border) !important;
+}
+#sdry_overlay .sdry-switch.on::after {
+  transform: translateX(18px) !important;
+  background: var(--sdry-chip-on-txt) !important;
+}
 
 /* ---------- Chapters & Book Page-Turn Controls ---------- */
 #sdry_overlay .sdry-chapter-div {
@@ -764,12 +752,8 @@ const STYLE_CSS = `
   from { opacity: 0; transform: translateX(-22px) rotateY(8deg); }
   to   { opacity: 1; transform: none; }
 }
-#sdry_overlay .sdry-page-frame.turn-next {
-  animation: sdry-turn-next 0.28s cubic-bezier(0.22, 1, 0.36, 1) !important;
-}
-#sdry_overlay .sdry-page-frame.turn-prev {
-  animation: sdry-turn-prev 0.28s cubic-bezier(0.22, 1, 0.36, 1) !important;
-}
+#sdry_overlay .sdry-page-frame.turn-next { animation: sdry-turn-next 0.28s cubic-bezier(0.22, 1, 0.36, 1) !important; }
+#sdry_overlay .sdry-page-frame.turn-prev { animation: sdry-turn-prev 0.28s cubic-bezier(0.22, 1, 0.36, 1) !important; }
 
 #sdry_overlay .sdry-pager {
   display: flex !important;
@@ -789,9 +773,7 @@ const STYLE_CSS = `
   font-weight: 700 !important;
   letter-spacing: 0.06em !important;
   cursor: pointer !important;
-  transition: opacity 0.18s ease, transform 0.14s ease !important;
 }
-#sdry_overlay .sdry-page-btn:active:not(:disabled) { transform: scale(0.95) !important; }
 #sdry_overlay .sdry-page-btn:disabled { opacity: 0.3 !important; cursor: default !important; }
 #sdry_overlay .sdry-page-num {
   font-family: var(--sdry-font-head) !important;
@@ -942,9 +924,14 @@ const STYLE_CSS = `
 #sdry_overlay .sdry-entry-foot {
   display: flex !important;
   align-items: center !important;
-  justify-content: flex-end !important;
+  justify-content: space-between !important;
   gap: 8px !important;
   padding-top: 2px !important;
+}
+#sdry_overlay .sdry-foot-right {
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
 }
 #sdry_overlay .sdry-mini-btn {
   background: transparent !important;
@@ -956,6 +943,12 @@ const STYLE_CSS = `
   font-size: 11px !important;
   font-weight: 600 !important;
   cursor: pointer !important;
+  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease !important;
+}
+#sdry_overlay .sdry-mini-btn.pin.on {
+  background: var(--sdry-chip-on-bg) !important;
+  border-color: var(--sdry-border) !important;
+  color: var(--sdry-chip-on-txt) !important;
 }
 #sdry_overlay .sdry-mini-btn.del {
   color: #e16a76 !important;
@@ -983,8 +976,7 @@ const esc = (s: unknown) =>
   String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] || c));
 
 function formatDate(ts: number): string {
-  const d = new Date(ts);
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
 function formatShortDay(ts: number): string {
@@ -1005,7 +997,7 @@ function toRoman(num: number): string {
 }
 
 const POS_KEY = 'sdry_pill_pos_v1';
-const HIDE_KEY = 'sdry_pill_hidden_v1';
+const HIDE_KEY = 'sdry_pill_hidden_v2';
 const ART_KEY = 'sdry_custom_art_v1';
 const THEME_KEY = 'sdry_theme_v1';
 const VIEW_KEY = 'sdry_view_mode_v1';
@@ -1077,26 +1069,44 @@ export function setup(ctx: any) {
   let customArtUrl = '';
   try { customArtUrl = localStorage.getItem(ART_KEY) || ''; } catch {}
 
-  let pillHidden = false;
-  try { pillHidden = localStorage.getItem(HIDE_KEY) === '1'; } catch {}
+  // Default hidden since Secret Diary now lives cleanly in the Chat Composer
+  let pillHidden = true;
+  try {
+    if (localStorage.getItem(HIDE_KEY) === '0') pillHidden = false;
+  } catch {}
 
   // ---------- App State ----------
   let currentChatId: string | null = null;
-  let entries: any[] = []; // newest-first from backend
+  let entries: any[] = [];
   let chatInfo: any = null;
   let connections: Array<{ id: string; name: string; provider: string; model: string; isDefault: boolean }> = [];
   let settings = { connectionId: '', autoEnabled: false, autoEvery: 15, autoStyle: 'diary' as EntryStyle };
-  let lastAutoAtCount = 0;
+  let meta = { lastAutoAtCount: 0, injectEnabled: false, injectMode: 'found' as InjectMode, pinnedIds: [] as string[] };
   let selectedStyle: EntryStyle = 'diary';
   let writing = false;
   let errorText = '';
   let copiedId = '';
   let hasUnreadAuto = false;
   let isOpen = false;
-  let currentPageIdx = 0; // chronological index (0 = oldest, chrono.length - 1 = newest)
+  let showSettings = false;
+  let currentPageIdx = 0;
   let turnDir: 'next' | 'prev' | '' = '';
 
-  // ---------- Floating Draggable Mini-Pill ----------
+  // ---------- Register Native Composer / Input Bar Action (Zero Sidebar Tabs!) ----------
+  let composerAction: any = null;
+  let unsubActionClick: (() => void) | null = null;
+  if (typeof ctx.ui?.registerInputBarAction === 'function') {
+    composerAction = ctx.ui.registerInputBarAction({
+      id: 'secret_diary',
+      label: 'Secret Diary',
+      iconSvg: QUILL_ICON_SVG,
+      enabled: true,
+    });
+    const u = composerAction.onClick?.(() => openJournal());
+    if (typeof u === 'function') unsubActionClick = u;
+  }
+
+  // ---------- Optional Floating Mini-Pill ----------
   document.getElementById('sdry_pill')?.remove();
   const pill = document.createElement('button');
   pill.id = 'sdry_pill';
@@ -1150,7 +1160,7 @@ export function setup(ctx: any) {
     if (!moved) openJournal();
   });
 
-  // ---------- Pure Diary Modal Shell (Zero Settings Clutter!) ----------
+  // ---------- Pure Diary Modal Shell ----------
   document.getElementById('sdry_overlay')?.remove();
   const overlay = document.createElement('div');
   overlay.id = 'sdry_overlay';
@@ -1168,30 +1178,38 @@ export function setup(ctx: any) {
         <div class="sdry-title-wrap">
           <img class="sdry-av" id="sdry_av" alt="" style="display:none;" />
           <div class="sdry-head-txt">
-            <div class="sdry-kicker">Secret Journal</div>
+            <div class="sdry-kicker" id="sdry_kicker">Secret Journal</div>
             <div class="sdry-char-title" id="sdry_char_title">Secret Diary</div>
           </div>
         </div>
         <div class="sdry-top-btns">
           <button type="button" class="sdry-icon-btn" id="sdry_view_toggle" data-act="toggleView" title="Switch Reading Mode"></button>
+          <button type="button" class="sdry-icon-btn" id="sdry_gear_btn" data-act="toggleSettings" title="Diary Settings">${GEAR_SVG}</button>
           <button type="button" class="sdry-icon-btn" data-act="close" title="Close">${CLOSE_SVG}</button>
         </div>
       </div>
 
       <div class="sdry-body">
-        <div class="sdry-crest-row">${CELESTIAL_CREST_SVG}</div>
+        <!-- Pane 1: Pure Journal View -->
+        <div class="sdry-pane on" id="sdry_pane_read">
+          <div class="sdry-crest-row">${CELESTIAL_CREST_SVG}</div>
+          <div class="sdry-inject-bar" id="sdry_inject_bar" style="display:none;"></div>
 
-        <div class="sdry-composer" id="sdry_composer" style="display:none;">
-          <div class="sdry-styles">
-            ${(['diary', 'monologue', 'letter'] as EntryStyle[]).map((st) => `
-              <button type="button" class="sdry-style-btn${selectedStyle === st ? ' on' : ''}" data-style="${st}">${STYLE_META[st].label}</button>
-            `).join('')}
+          <div class="sdry-composer" id="sdry_composer" style="display:none;">
+            <div class="sdry-styles">
+              ${(['diary', 'monologue', 'letter'] as EntryStyle[]).map((st) => `
+                <button type="button" class="sdry-style-btn${selectedStyle === st ? ' on' : ''}" data-style="${st}">${STYLE_META[st].label}</button>
+              `).join('')}
+            </div>
+            <button type="button" class="sdry-write-btn" id="sdry_write_btn" data-act="write">${STYLE_META[selectedStyle].cta}</button>
           </div>
-          <button type="button" class="sdry-write-btn" id="sdry_write_btn" data-act="write">${STYLE_META[selectedStyle].cta}</button>
+
+          <div class="sdry-err" id="sdry_err" style="display:none;"></div>
+          <div class="sdry-entries" id="sdry_entries"></div>
         </div>
 
-        <div class="sdry-err" id="sdry_err" style="display:none;"></div>
-        <div class="sdry-entries" id="sdry_entries"></div>
+        <!-- Pane 2: Settings View (Opens only when ⚙ is tapped) -->
+        <div class="sdry-pane" id="sdry_pane_settings"></div>
       </div>
     </div>
   `;
@@ -1200,8 +1218,13 @@ export function setup(ctx: any) {
   const bookEl = overlay.querySelector('#sdry_book') as HTMLElement;
   const customArtEl = overlay.querySelector('#sdry_custom_art') as HTMLElement;
   const avEl = overlay.querySelector('#sdry_av') as HTMLImageElement;
+  const kickerEl = overlay.querySelector('#sdry_kicker') as HTMLElement;
   const charTitleEl = overlay.querySelector('#sdry_char_title') as HTMLElement;
   const viewToggleBtn = overlay.querySelector('#sdry_view_toggle') as HTMLButtonElement;
+  const gearBtn = overlay.querySelector('#sdry_gear_btn') as HTMLButtonElement;
+  const readPaneEl = overlay.querySelector('#sdry_pane_read') as HTMLElement;
+  const settingsPaneEl = overlay.querySelector('#sdry_pane_settings') as HTMLElement;
+  const injectBarEl = overlay.querySelector('#sdry_inject_bar') as HTMLElement;
   const composerEl = overlay.querySelector('#sdry_composer') as HTMLElement;
   const writeBtnEl = overlay.querySelector('#sdry_write_btn') as HTMLButtonElement;
   const errEl = overlay.querySelector('#sdry_err') as HTMLElement;
@@ -1212,8 +1235,12 @@ export function setup(ctx: any) {
   });
   const onKeyDown = (e: KeyboardEvent) => {
     if (!isOpen) return;
-    if (e.key === 'Escape') { closeJournal(); return; }
-    if (viewMode === 'pages' && entries.length > 1) {
+    if (e.key === 'Escape') {
+      if (showSettings) { showSettings = false; syncPaneUI(); }
+      else closeJournal();
+      return;
+    }
+    if (!showSettings && viewMode === 'pages' && entries.length > 1) {
       if (e.key === 'ArrowLeft') turnPage(-1);
       else if (e.key === 'ArrowRight') turnPage(1);
     }
@@ -1224,12 +1251,12 @@ export function setup(ctx: any) {
   let swipeStartX = 0;
   let swipeStartY = 0;
   entriesEl.addEventListener('touchstart', (e) => {
-    if (viewMode !== 'pages' || e.touches.length !== 1) return;
+    if (showSettings || viewMode !== 'pages' || e.touches.length !== 1) return;
     swipeStartX = e.touches[0].clientX;
     swipeStartY = e.touches[0].clientY;
   }, { passive: true });
   entriesEl.addEventListener('touchend', (e) => {
-    if (viewMode !== 'pages' || !swipeStartX || !e.changedTouches.length) return;
+    if (showSettings || viewMode !== 'pages' || !swipeStartX || !e.changedTouches.length) return;
     const dx = e.changedTouches[0].clientX - swipeStartX;
     const dy = e.changedTouches[0].clientY - swipeStartY;
     swipeStartX = 0;
@@ -1238,229 +1265,33 @@ export function setup(ctx: any) {
     }
   }, { passive: true });
 
-  // ---------- Companion Drawer Tab (Houses ALL Settings!) ----------
-  const tab = ctx.ui.registerDrawerTab({
-    id: 'secret_diary',
-    title: 'Secret Diary',
-    shortName: 'Diary',
-    headerTitle: 'Secret Diary',
-    description: 'Diary settings, connection profile, auto-write, themes, and chapters',
-    keywords: ['diary', 'journal', 'thoughts', 'secret', 'letter', 'monologue'],
-    iconSvg: QUILL_ICON_SVG,
-  });
-
-  function renderDrawerSettings() {
-    const connBlock = !connections.length
-      ? `<div class="sdry-tab-warn">No Lumiverse connections found yet. Add an API connection in <b>Settings → Connections</b> first.</div>`
-      : `
-        <select class="sdry-tab-select" id="sdry_tab_conn">
-          <option value="" ${!settings.connectionId ? 'selected' : ''}>Active / Default Connection</option>
-          ${connections.map((c) => {
-            const sub = c.provider && c.model ? ` (${c.provider} / ${c.model})` : c.model ? ` (${c.model})` : '';
-            return `<option value="${esc(c.id)}" ${settings.connectionId === c.id ? 'selected' : ''}>${esc(c.name + sub)}${c.isDefault ? ' ★' : ''}</option>`;
-          }).join('')}
-        </select>
-      `;
-
-    let autoStatusText = 'Disabled · Entries are written only when you tap Write.';
-    if (settings.autoEnabled && currentChatId && chatInfo?.messageCount) {
-      const diff = Math.max(0, chatInfo.messageCount - lastAutoAtCount);
-      const remaining = Math.max(1, settings.autoEvery - diff);
-      autoStatusText = `Active · Next auto-${STYLE_META[settings.autoStyle].label.toLowerCase()} in ~${remaining} ${remaining === 1 ? 'message' : 'messages'}.`;
-    } else if (settings.autoEnabled) {
-      autoStatusText = `Active · Auto-writes a ${STYLE_META[settings.autoStyle].label.toLowerCase()} every ${settings.autoEvery} messages.`;
-    }
-
-    tab.root.innerHTML = `
-      <div class="sdry-tab">
-        <div class="sdry-tab-hero">
-          <button type="button" class="sdry-tab-open" data-tab-act="open">✦ Open Secret Diary</button>
-          <button type="button" class="sdry-tab-ghost" data-tab-act="togglePill">${pillHidden ? 'Show Floating Pill' : 'Hide Floating Pill'}</button>
-        </div>
-
-        <div class="sdry-tab-card">
-          <span class="sdry-tab-kicker">Appearance & Reading</span>
-          <div class="sdry-tab-field">
-            <span class="sdry-tab-lbl">Journal Theme</span>
-            <div class="sdry-tab-seg4">
-              ${THEMES.map((t) => `<button type="button" class="sdry-tab-chip${activeTheme === t.id ? ' on' : ''}" data-tab-theme="${t.id}">${t.label}</button>`).join('')}
-            </div>
-          </div>
-
-          <div class="sdry-tab-field">
-            <span class="sdry-tab-lbl">Reading Mode</span>
-            <div class="sdry-tab-seg2">
-              <button type="button" class="sdry-tab-chip${viewMode === 'pages' ? ' on' : ''}" data-tab-view="pages">📖 Book Pages</button>
-              <button type="button" class="sdry-tab-chip${viewMode === 'scroll' ? ' on' : ''}" data-tab-view="scroll">📜 Scroll</button>
-            </div>
-          </div>
-
-          <div class="sdry-tab-field">
-            <span class="sdry-tab-lbl">Entries Per Chapter</span>
-            <div class="sdry-tab-presets">
-              ${[3, 5, 7, 10].map((n) => `<button type="button" class="sdry-tab-chip${chapterSize === n ? ' on' : ''}" data-tab-chap="${n}">${n}</button>`).join('')}
-            </div>
-          </div>
-        </div>
-
-        <div class="sdry-tab-card">
-          <span class="sdry-tab-kicker">Connection Profile</span>
-          ${connBlock}
-          <p class="sdry-tab-note">Choose which Lumiverse model writes your diary entries (stored privately outside your chat).</p>
-        </div>
-
-        <div class="sdry-tab-card">
-          <span class="sdry-tab-kicker">Auto-Write</span>
-          <div class="sdry-tab-row">
-            <span class="sdry-tab-lbl">Auto-write every N messages</span>
-            <button type="button" class="sdry-tab-switch${settings.autoEnabled ? ' on' : ''}" data-tab-act="toggleAuto" aria-label="Toggle Auto-Write"></button>
-          </div>
-          <div class="sdry-tab-field">
-            <span class="sdry-tab-lbl">Message Interval</span>
-            <div class="sdry-tab-presets">
-              ${[5, 10, 15, 25].map((n) => `<button type="button" class="sdry-tab-chip${settings.autoEvery === n ? ' on' : ''}" data-tab-every="${n}">${n}</button>`).join('')}
-              <input type="number" class="sdry-tab-num" id="sdry_tab_every" min="3" max="100" value="${settings.autoEvery}" />
-            </div>
-          </div>
-          <div class="sdry-tab-field">
-            <span class="sdry-tab-lbl">Auto-Write Format</span>
-            <select class="sdry-tab-select" id="sdry_tab_autostyle">
-              <option value="diary" ${settings.autoStyle === 'diary' ? 'selected' : ''}>Private Diary</option>
-              <option value="monologue" ${settings.autoStyle === 'monologue' ? 'selected' : ''}>Unspoken Monologue</option>
-              <option value="letter" ${settings.autoStyle === 'letter' ? 'selected' : ''}>Unsent Letter</option>
-            </select>
-          </div>
-          <p class="sdry-tab-note">${esc(autoStatusText)}</p>
-        </div>
-
-        <div class="sdry-tab-card">
-          <span class="sdry-tab-kicker">Custom Page Art</span>
-          <p class="sdry-tab-note">Upload any JPG/PNG cloud or cherub frame. White backgrounds blend cleanly on light themes.</p>
-          <div class="sdry-tab-row" style="justify-content:flex-start;">
-            <label class="sdry-tab-ghost" style="width:auto;padding:7px 12px;cursor:pointer;">
-              Choose Image
-              <input type="file" id="sdry_tab_art" accept="image/*" style="display:none;" />
-            </label>
-            ${customArtUrl ? `<button type="button" class="sdry-tab-ghost" style="width:auto;padding:7px 12px;color:#fda4af;border-color:rgba(253,164,175,0.35);" data-tab-act="clearArt">Reset</button>` : ''}
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  tab.root.addEventListener('click', (e: MouseEvent) => {
-    const target = e.target as HTMLElement;
-
-    const themeBtn = target?.closest?.('[data-tab-theme]') as HTMLElement | null;
-    if (themeBtn) {
-      activeTheme = themeBtn.dataset.tabTheme as DiaryTheme;
-      try { localStorage.setItem(THEME_KEY, activeTheme); } catch {}
-      syncThemeUI();
-      renderDrawerSettings();
-      return;
-    }
-
-    const viewBtn = target?.closest?.('[data-tab-view]') as HTMLElement | null;
-    if (viewBtn) {
-      viewMode = viewBtn.dataset.tabView as ViewMode;
-      try { localStorage.setItem(VIEW_KEY, viewMode); } catch {}
-      turnDir = '';
-      syncViewUI();
-      syncEntriesUI();
-      renderDrawerSettings();
-      return;
-    }
-
-    const chapBtn = target?.closest?.('[data-tab-chap]') as HTMLElement | null;
-    if (chapBtn) {
-      chapterSize = Number(chapBtn.dataset.tabChap) || 5;
-      try { localStorage.setItem(CHAPTER_KEY, String(chapterSize)); } catch {}
-      syncEntriesUI();
-      renderDrawerSettings();
-      return;
-    }
-
-    const everyBtn = target?.closest?.('[data-tab-every]') as HTMLElement | null;
-    if (everyBtn) {
-      const n = Number(everyBtn.dataset.tabEvery);
-      if (Number.isFinite(n)) void saveSettingsPatch({ autoEvery: n });
-      return;
-    }
-
-    const actBtn = target?.closest?.('[data-tab-act]') as HTMLElement | null;
-    if (!actBtn) return;
-    const act = actBtn.dataset.tabAct;
-    if (act === 'open') {
-      openJournal();
-    } else if (act === 'togglePill') {
-      pillHidden = !pillHidden;
-      pill.hidden = pillHidden;
-      try { localStorage.setItem(HIDE_KEY, pillHidden ? '1' : '0'); } catch {}
-      if (!pillHidden) placePill();
-      renderDrawerSettings();
-    } else if (act === 'toggleAuto') {
-      void saveSettingsPatch({ autoEnabled: !settings.autoEnabled });
-    } else if (act === 'clearArt') {
-      customArtUrl = '';
-      try { localStorage.removeItem(ART_KEY); } catch {}
-      syncArtUI();
-      renderDrawerSettings();
-    }
-  });
-
-  tab.root.addEventListener('change', (e: Event) => {
-    const target = e.target as HTMLElement;
-    if (target?.id === 'sdry_tab_conn') {
-      void saveSettingsPatch({ connectionId: (target as HTMLSelectElement).value });
-      return;
-    }
-    if (target?.id === 'sdry_tab_every') {
-      const n = Math.max(3, Math.min(100, Math.round(Number((target as HTMLInputElement).value) || 15)));
-      void saveSettingsPatch({ autoEvery: n });
-      return;
-    }
-    if (target?.id === 'sdry_tab_autostyle') {
-      void saveSettingsPatch({ autoStyle: (target as HTMLSelectElement).value as EntryStyle });
-      return;
-    }
-    if (target?.id === 'sdry_tab_art') {
-      const inp = target as HTMLInputElement;
-      if (!inp.files?.[0]) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === 'string') {
-          customArtUrl = reader.result;
-          try { localStorage.setItem(ART_KEY, customArtUrl); } catch {}
-          syncArtUI();
-          renderDrawerSettings();
-        }
-      };
-      reader.readAsDataURL(inp.files[0]);
-    }
-  });
-
   function detectChatIdFromUrl(): string | null {
     const m = location.pathname.match(/\/chats?\/([a-zA-Z0-9_-]+)/);
     return m ? m[1] : null;
   }
 
   // ---------- Fine-Grained UI Sync ----------
-  function syncPill() {
+  function syncPillAndComposer() {
     pill.dataset.theme = activeTheme;
     const count = entries.length;
-    tab.setBadge?.(count > 0 ? String(count) : null);
+    if (composerAction?.setLabel) {
+      const tags: string[] = [];
+      if (count > 0) tags.push(`${count}`);
+      if (meta.injectEnabled) tags.push('Injected');
+      composerAction.setLabel(tags.length ? `Secret Diary (${tags.join(' · ')})` : 'Secret Diary');
+    }
     pill.innerHTML = `
       <span class="sdry-star">✦</span>
       <span>Diary</span>
       ${count > 0 ? `<span class="sdry-cnt">· ${count}</span>` : ''}
       ${hasUnreadAuto ? `<i class="sdry-new-dot"></i>` : ''}
     `;
-    placePill();
+    if (!pillHidden) placePill();
   }
 
   function syncThemeUI() {
     bookEl.dataset.theme = activeTheme;
-    syncPill();
+    syncPillAndComposer();
   }
 
   function syncArtUI() {
@@ -1471,6 +1302,14 @@ export function setup(ctx: any) {
       bookEl.classList.remove('has-custom-art');
       customArtEl.style.backgroundImage = '';
     }
+  }
+
+  function syncPaneUI() {
+    readPaneEl.classList.toggle('on', !showSettings);
+    settingsPaneEl.classList.toggle('on', showSettings);
+    gearBtn.classList.toggle('on', showSettings);
+    kickerEl.textContent = showSettings ? 'Journal Settings' : 'Secret Journal';
+    if (showSettings) renderSettingsPane();
   }
 
   function syncViewUI() {
@@ -1486,6 +1325,22 @@ export function setup(ctx: any) {
     writeBtnEl.disabled = writing || !connections.length;
   }
 
+  function syncInjectBar() {
+    if (currentChatId && meta.injectEnabled) {
+      const modeLbl = meta.injectMode === 'found' ? 'Found Diary' : 'Private Memory';
+      const countLbl = meta.pinnedIds.length > 0
+        ? `${meta.pinnedIds.length} pinned`
+        : `latest ${Math.min(3, entries.length || 3)}`;
+      injectBarEl.innerHTML = `
+        <span>✦ Injecting into chat · <b>${modeLbl}</b> (${countLbl})</span>
+        <button type="button" class="sdry-inject-off" data-act="injectOff">Turn Off</button>
+      `;
+      injectBarEl.style.display = 'flex';
+    } else {
+      injectBarEl.style.display = 'none';
+    }
+  }
+
   function syncHeaderUI() {
     charTitleEl.textContent = chatInfo?.characterName || 'Secret Diary';
     if (chatInfo?.characterImageId) {
@@ -1497,6 +1352,7 @@ export function setup(ctx: any) {
     composerEl.style.display = currentChatId ? 'flex' : 'none';
     syncViewUI();
     syncStyleUI();
+    syncInjectBar();
   }
 
   function syncErrorUI() {
@@ -1504,17 +1360,135 @@ export function setup(ctx: any) {
       errEl.textContent = errorText;
       errEl.style.display = 'block';
     } else if (!connections.length && currentChatId) {
-      errEl.textContent = 'No connection profile set. Open the Diary sidebar tab to check your Lumiverse connections.';
+      errEl.textContent = 'No connection profile set. Tap ⚙ above to check your Lumiverse connections.';
       errEl.style.display = 'block';
     } else {
       errEl.style.display = 'none';
     }
   }
 
+  function renderSettingsPane() {
+    const connBlock = !connections.length
+      ? `<p class="sdry-set-note" style="color:#e16a76;">No Lumiverse connections found yet. Add an API connection in <b>Settings → Connections</b> first.</p>`
+      : `
+        <select class="sdry-select" id="sdry_set_conn">
+          <option value="" ${!settings.connectionId ? 'selected' : ''}>Active / Default Connection</option>
+          ${connections.map((c) => {
+            const sub = c.provider && c.model ? ` (${c.provider} / ${c.model})` : c.model ? ` (${c.model})` : '';
+            return `<option value="${esc(c.id)}" ${settings.connectionId === c.id ? 'selected' : ''}>${esc(c.name + sub)}${c.isDefault ? ' ★' : ''}</option>`;
+          }).join('')}
+        </select>
+      `;
+
+    let autoStatusText = 'Disabled · Entries are written only when you tap Write.';
+    if (settings.autoEnabled && currentChatId && chatInfo?.messageCount) {
+      const diff = Math.max(0, chatInfo.messageCount - meta.lastAutoAtCount);
+      const remaining = Math.max(1, settings.autoEvery - diff);
+      autoStatusText = `Active · Next auto-${STYLE_META[settings.autoStyle].label.toLowerCase()} in ~${remaining} ${remaining === 1 ? 'message' : 'messages'}.`;
+    } else if (settings.autoEnabled) {
+      autoStatusText = `Active · Auto-writes a ${STYLE_META[settings.autoStyle].label.toLowerCase()} every ${settings.autoEvery} messages.`;
+    }
+
+    settingsPaneEl.innerHTML = `
+      <div class="sdry-set-card">
+        <span class="sdry-set-kicker">Prompt Injection (This Chat)</span>
+        <div class="sdry-set-row">
+          <span class="sdry-set-lbl">Inject diary into chat prompt</span>
+          <button type="button" class="sdry-switch${meta.injectEnabled ? ' on' : ''}" data-set-act="toggleInject" aria-label="Toggle Prompt Injection"></button>
+        </div>
+        <div class="sdry-set-field">
+          <span class="sdry-set-lbl">Injection Mode</span>
+          <div class="sdry-seg2">
+            <button type="button" class="sdry-set-chip${meta.injectMode === 'found' ? ' on' : ''}" data-inject-mode="found">🔎 Found the Diary</button>
+            <button type="button" class="sdry-set-chip${meta.injectMode === 'memory' ? ' on' : ''}" data-inject-mode="memory">💭 Private Memory</button>
+          </div>
+        </div>
+        <p class="sdry-set-note">
+          ${meta.injectMode === 'found'
+            ? 'Lets you roleplay finding or confronting the character about these exact pages. Pin specific pages with 📌 Inject, or it uses the latest 3.'
+            : 'Subtly feeds the character their own private thoughts as inner continuity without announcing them.'}
+        </p>
+        ${meta.pinnedIds.length > 0
+          ? `<div class="sdry-set-row"><span class="sdry-set-note">${meta.pinnedIds.length} specific ${meta.pinnedIds.length === 1 ? 'page' : 'pages'} pinned.</span><button type="button" class="sdry-mini-btn" data-set-act="clearPins">Clear Pins</button></div>`
+          : ''}
+      </div>
+
+      <div class="sdry-set-card">
+        <span class="sdry-set-kicker">Appearance & Reading</span>
+        <div class="sdry-set-field">
+          <span class="sdry-set-lbl">Journal Theme</span>
+          <div class="sdry-seg4">
+            ${THEMES.map((t) => `<button type="button" class="sdry-set-chip${activeTheme === t.id ? ' on' : ''}" data-set-theme="${t.id}">${t.label}</button>`).join('')}
+          </div>
+        </div>
+        <div class="sdry-set-field">
+          <span class="sdry-set-lbl">Reading Mode</span>
+          <div class="sdry-seg2">
+            <button type="button" class="sdry-set-chip${viewMode === 'pages' ? ' on' : ''}" data-set-view="pages">📖 Book Pages</button>
+            <button type="button" class="sdry-set-chip${viewMode === 'scroll' ? ' on' : ''}" data-set-view="scroll">📜 Scroll</button>
+          </div>
+        </div>
+        <div class="sdry-set-field">
+          <span class="sdry-set-lbl">Entries Per Chapter</span>
+          <div class="sdry-presets">
+            ${[3, 5, 7, 10].map((n) => `<button type="button" class="sdry-set-chip${chapterSize === n ? ' on' : ''}" data-set-chap="${n}">${n}</button>`).join('')}
+          </div>
+        </div>
+        <div class="sdry-set-row">
+          <span class="sdry-set-lbl">Show Floating Mini-Pill</span>
+          <button type="button" class="sdry-switch${!pillHidden ? ' on' : ''}" data-set-act="togglePill" aria-label="Toggle Floating Pill"></button>
+        </div>
+      </div>
+
+      <div class="sdry-set-card">
+        <span class="sdry-set-kicker">Connection Profile</span>
+        ${connBlock}
+      </div>
+
+      <div class="sdry-set-card">
+        <span class="sdry-set-kicker">Auto-Write</span>
+        <div class="sdry-set-row">
+          <span class="sdry-set-lbl">Auto-write every N messages</span>
+          <button type="button" class="sdry-switch${settings.autoEnabled ? ' on' : ''}" data-set-act="toggleAuto" aria-label="Toggle Auto-Write"></button>
+        </div>
+        <div class="sdry-set-field">
+          <span class="sdry-set-lbl">Message Interval</span>
+          <div class="sdry-presets">
+            ${[5, 10, 15, 25].map((n) => `<button type="button" class="sdry-set-chip${settings.autoEvery === n ? ' on' : ''}" data-set-every="${n}">${n}</button>`).join('')}
+            <input type="number" class="sdry-num" id="sdry_set_every" min="3" max="100" value="${settings.autoEvery}" />
+          </div>
+        </div>
+        <div class="sdry-set-field">
+          <span class="sdry-set-lbl">Auto-Write Format</span>
+          <select class="sdry-select" id="sdry_set_autostyle">
+            <option value="diary" ${settings.autoStyle === 'diary' ? 'selected' : ''}>Private Diary</option>
+            <option value="monologue" ${settings.autoStyle === 'monologue' ? 'selected' : ''}>Unspoken Monologue</option>
+            <option value="letter" ${settings.autoStyle === 'letter' ? 'selected' : ''}>Unsent Letter</option>
+          </select>
+        </div>
+        <p class="sdry-set-note">${esc(autoStatusText)}</p>
+      </div>
+
+      <div class="sdry-set-card">
+        <span class="sdry-set-kicker">Custom Page Art</span>
+        <p class="sdry-set-note">Upload any cloud or cherub frame image. White backgrounds blend transparently on light themes.</p>
+        <div class="sdry-set-row" style="justify-content:flex-start;">
+          <label class="sdry-mini-btn" style="cursor:pointer;">
+            Choose Image
+            <input type="file" id="sdry_set_art" accept="image/*" style="display:none;" />
+          </label>
+          ${customArtUrl ? `<button type="button" class="sdry-mini-btn del" data-set-act="clearArt">Reset</button>` : ''}
+        </div>
+      </div>
+    `;
+  }
+
   function renderEntryCard(e: any, pageNum: number): string {
     const st: EntryStyle = e.style === 'monologue' || e.style === 'letter' ? e.style : 'diary';
     const metaTag = st === 'monologue' ? 'Unspoken Monologue' : st === 'letter' ? 'Unsent Letter' : 'Private Diary';
     const autoTag = e.auto ? ' · Auto' : '';
+    const isPinned = meta.injectEnabled && meta.pinnedIds.includes(e.id);
+    const pinBtn = `<button type="button" class="sdry-mini-btn pin${isPinned ? ' on' : ''}" data-pin="${esc(e.id)}" title="Pin this page into the chat prompt">${isPinned ? '📌 Injected' : '📌 Inject'}</button>`;
 
     if (st === 'monologue') {
       return `
@@ -1530,8 +1504,11 @@ export function setup(ctx: any) {
           <div class="sdry-prose">${esc(e.body)}</div>
           ${e.unspoken ? `<div class="sdry-unspoken"><small>Held Back</small>${esc(e.unspoken)}</div>` : ''}
           <div class="sdry-entry-foot">
-            <button type="button" class="sdry-mini-btn" data-copy="${esc(e.id)}">${copiedId === e.id ? 'Copied ✓' : 'Copy'}</button>
-            <button type="button" class="sdry-mini-btn del" data-del="${esc(e.id)}">Erase</button>
+            ${pinBtn}
+            <div class="sdry-foot-right">
+              <button type="button" class="sdry-mini-btn" data-copy="${esc(e.id)}">${copiedId === e.id ? 'Copied ✓' : 'Copy'}</button>
+              <button type="button" class="sdry-mini-btn del" data-del="${esc(e.id)}">Erase</button>
+            </div>
           </div>
         </article>
       `;
@@ -1553,8 +1530,11 @@ export function setup(ctx: any) {
           ${e.signoff ? `<div class="sdry-signoff">— ${esc(e.signoff)}</div>` : ''}
           ${e.unspoken ? `<div class="sdry-unspoken"><small>P.S.</small>${esc(e.unspoken)}</div>` : ''}
           <div class="sdry-entry-foot">
-            <button type="button" class="sdry-mini-btn" data-copy="${esc(e.id)}">${copiedId === e.id ? 'Copied ✓' : 'Copy'}</button>
-            <button type="button" class="sdry-mini-btn del" data-del="${esc(e.id)}">Burn Letter</button>
+            ${pinBtn}
+            <div class="sdry-foot-right">
+              <button type="button" class="sdry-mini-btn" data-copy="${esc(e.id)}">${copiedId === e.id ? 'Copied ✓' : 'Copy'}</button>
+              <button type="button" class="sdry-mini-btn del" data-del="${esc(e.id)}">Burn Letter</button>
+            </div>
           </div>
         </article>
       `;
@@ -1572,8 +1552,11 @@ export function setup(ctx: any) {
         <div class="sdry-prose">${esc(e.body)}</div>
         ${e.unspoken ? `<div class="sdry-unspoken"><small>Left Unsaid</small>“${esc(e.unspoken)}”</div>` : ''}
         <div class="sdry-entry-foot">
-          <button type="button" class="sdry-mini-btn" data-copy="${esc(e.id)}">${copiedId === e.id ? 'Copied ✓' : 'Copy'}</button>
-          <button type="button" class="sdry-mini-btn del" data-del="${esc(e.id)}">Tear Page</button>
+          ${pinBtn}
+          <div class="sdry-foot-right">
+            <button type="button" class="sdry-mini-btn" data-copy="${esc(e.id)}">${copiedId === e.id ? 'Copied ✓' : 'Copy'}</button>
+            <button type="button" class="sdry-mini-btn del" data-del="${esc(e.id)}">Tear Page</button>
+          </div>
         </div>
       </article>
     `;
@@ -1607,17 +1590,16 @@ export function setup(ctx: any) {
   function syncEntriesUI() {
     if (!currentChatId) {
       entriesEl.innerHTML = `<div class="sdry-empty">Open a roleplay chat to unlock its private journal pages.</div>`;
-      syncPill();
+      syncPillAndComposer();
       return;
     }
 
     if (!entries.length) {
       entriesEl.innerHTML = `<div class="sdry-empty">No pages written yet. Tap <b>${esc(STYLE_META[selectedStyle].cta)}</b> above to capture what ${esc(chatInfo?.characterName || 'they')} kept hidden.</div>`;
-      syncPill();
+      syncPillAndComposer();
       return;
     }
 
-    // Chronological order: Page 1 is oldest, last page is newest
     const chrono = [...entries].reverse();
     const chapters = buildChapters(chrono);
     currentPageIdx = Math.max(0, Math.min(chrono.length - 1, currentPageIdx));
@@ -1630,9 +1612,7 @@ export function setup(ctx: any) {
       const isChapterOpener = currentPageIdx % chapterSize === 0;
       const chObj = chapters[chIndex - 1];
       const spanTxt = chObj
-        ? chObj.startPage === chObj.endPage
-          ? `Page ${chObj.startPage}`
-          : `Pages ${chObj.startPage}–${chObj.endPage}`
+        ? chObj.startPage === chObj.endPage ? `Page ${chObj.startPage}` : `Pages ${chObj.startPage}–${chObj.endPage}`
         : '';
 
       const chBar = chapters.length > 1
@@ -1663,7 +1643,6 @@ export function setup(ctx: any) {
         </div>
       `;
     } else {
-      // Scroll mode: newest chapter first, with ornate Roman-numeral chapter dividers
       const html = [...chapters]
         .reverse()
         .map((ch) => {
@@ -1688,7 +1667,7 @@ export function setup(ctx: any) {
       entriesEl.innerHTML = html;
     }
 
-    syncPill();
+    syncPillAndComposer();
   }
 
   function syncAll() {
@@ -1697,19 +1676,34 @@ export function setup(ctx: any) {
     syncHeaderUI();
     syncErrorUI();
     syncEntriesUI();
-    renderDrawerSettings();
+    if (showSettings) renderSettingsPane();
   }
 
   async function saveSettingsPatch(patch: Partial<typeof settings>) {
     settings = { ...settings, ...patch };
-    renderDrawerSettings();
+    if (showSettings) renderSettingsPane();
     try {
       const res = await rpc('sdry_save_settings', { settings: patch, chatId: currentChatId || '' }, 12000);
       if (res?.settings) settings = res.settings;
-      if (patch.autoEnabled && chatInfo?.messageCount) {
-        lastAutoAtCount = chatInfo.messageCount;
-      }
-      renderDrawerSettings();
+      if (res?.meta) meta = { ...meta, ...res.meta };
+      if (showSettings) renderSettingsPane();
+    } catch (err: any) {
+      errorText = err?.message || String(err);
+      syncErrorUI();
+    }
+  }
+
+  async function saveInjectPatch(patch: Partial<typeof meta>) {
+    if (!currentChatId) return;
+    meta = { ...meta, ...patch };
+    syncInjectBar();
+    syncPillAndComposer();
+    syncEntriesUI();
+    if (showSettings) renderSettingsPane();
+    try {
+      const res = await rpc('sdry_set_inject', { chatId: currentChatId, ...patch }, 12000);
+      if (res?.meta) meta = { ...meta, ...res.meta };
+      syncAll();
     } catch (err: any) {
       errorText = err?.message || String(err);
       syncErrorUI();
@@ -1724,7 +1718,7 @@ export function setup(ctx: any) {
       chatInfo = res?.info || null;
       connections = Array.isArray(res?.connections) ? res.connections : [];
       if (res?.settings) settings = { ...settings, ...res.settings };
-      if (typeof res?.lastAutoAtCount === 'number') lastAutoAtCount = res.lastAutoAtCount;
+      if (res?.meta) meta = { ...meta, ...res.meta };
       if (jumpToLatest && entries.length) currentPageIdx = entries.length - 1;
       errorText = '';
     } catch (err: any) {
@@ -1735,10 +1729,12 @@ export function setup(ctx: any) {
 
   function openJournal() {
     isOpen = true;
+    showSettings = false;
     hasUnreadAuto = false;
     if (entries.length) currentPageIdx = entries.length - 1;
     turnDir = '';
     overlay.classList.add('open');
+    syncPaneUI();
     syncAll();
     void loadJournal(true);
   }
@@ -1748,10 +1744,79 @@ export function setup(ctx: any) {
     overlay.classList.remove('open');
   }
 
-  // ---------- Book Overlay Click Events ----------
+  // ---------- Modal Click & Change Delegation ----------
   overlay.addEventListener('click', async (e) => {
     const target = e.target as HTMLElement;
 
+    // Settings pane buttons
+    const themeBtn = target?.closest?.('[data-set-theme]') as HTMLElement | null;
+    if (themeBtn) {
+      activeTheme = themeBtn.dataset.setTheme as DiaryTheme;
+      try { localStorage.setItem(THEME_KEY, activeTheme); } catch {}
+      syncThemeUI();
+      renderSettingsPane();
+      return;
+    }
+
+    const viewBtn = target?.closest?.('[data-set-view]') as HTMLElement | null;
+    if (viewBtn) {
+      viewMode = viewBtn.dataset.setView as ViewMode;
+      try { localStorage.setItem(VIEW_KEY, viewMode); } catch {}
+      turnDir = '';
+      syncViewUI();
+      syncEntriesUI();
+      renderSettingsPane();
+      return;
+    }
+
+    const chapBtn = target?.closest?.('[data-set-chap]') as HTMLElement | null;
+    if (chapBtn) {
+      chapterSize = Number(chapBtn.dataset.setChap) || 5;
+      try { localStorage.setItem(CHAPTER_KEY, String(chapterSize)); } catch {}
+      syncEntriesUI();
+      renderSettingsPane();
+      return;
+    }
+
+    const everyBtn = target?.closest?.('[data-set-every]') as HTMLElement | null;
+    if (everyBtn) {
+      const n = Number(everyBtn.dataset.setEvery);
+      if (Number.isFinite(n)) void saveSettingsPatch({ autoEvery: n });
+      return;
+    }
+
+    const injModeBtn = target?.closest?.('[data-inject-mode]') as HTMLElement | null;
+    if (injModeBtn) {
+      const mode = injModeBtn.dataset.injectMode === 'memory' ? 'memory' : 'found';
+      void saveInjectPatch({ injectMode: mode, injectEnabled: true });
+      return;
+    }
+
+    const setActBtn = target?.closest?.('[data-set-act]') as HTMLElement | null;
+    if (setActBtn) {
+      const a = setActBtn.dataset.setAct;
+      if (a === 'toggleInject') {
+        void saveInjectPatch({ injectEnabled: !meta.injectEnabled });
+      } else if (a === 'clearPins') {
+        void saveInjectPatch({ pinnedIds: [] });
+      } else if (a === 'toggleAuto') {
+        void saveSettingsPatch({ autoEnabled: !settings.autoEnabled });
+      } else if (a === 'togglePill') {
+        pillHidden = !pillHidden;
+        pill.hidden = pillHidden;
+        try { localStorage.setItem(HIDE_KEY, pillHidden ? '1' : '0'); } catch {}
+        syncPillAndComposer();
+        renderSettingsPane();
+      } else if (a === 'clearArt') {
+        customArtUrl = '';
+        try { localStorage.removeItem(ART_KEY); } catch {}
+        syncArtUI();
+        renderSettingsPane();
+      }
+      return;
+    }
+
+    // Pure Journal view buttons
     const styleBtn = target?.closest?.('[data-style]') as HTMLElement | null;
     if (styleBtn) {
       selectedStyle = styleBtn.dataset.style as EntryStyle;
@@ -1773,6 +1838,20 @@ export function setup(ctx: any) {
         turnDir = idx > currentPageIdx ? 'next' : 'prev';
         currentPageIdx = idx;
         syncEntriesUI();
+      }
+      return;
+    }
+
+    const pinBtn = target?.closest?.('[data-pin]') as HTMLElement | null;
+    if (pinBtn && currentChatId) {
+      const entryId = pinBtn.dataset.pin!;
+      try {
+        const res = await rpc('sdry_toggle_pin', { chatId: currentChatId, entryId }, 12000);
+        if (res?.meta) meta = { ...meta, ...res.meta };
+        syncAll();
+      } catch (err: any) {
+        errorText = err?.message || String(err);
+        syncErrorUI();
       }
       return;
     }
@@ -1802,8 +1881,9 @@ export function setup(ctx: any) {
       try {
         const res = await rpc('sdry_delete', { chatId: currentChatId, entryId }, 15000);
         entries = Array.isArray(res?.entries) ? res.entries : entries.filter((x) => x.id !== entryId);
+        if (res?.meta) meta = { ...meta, ...res.meta };
         currentPageIdx = Math.max(0, Math.min(entries.length - 1, currentPageIdx));
-        syncEntriesUI();
+        syncAll();
       } catch (err: any) {
         errorText = err?.message || String(err);
         syncErrorUI();
@@ -1816,20 +1896,20 @@ export function setup(ctx: any) {
 
     if (actBtn.dataset.act === 'close') {
       closeJournal();
-      return;
-    }
-
-    if (actBtn.dataset.act === 'toggleView') {
+    } else if (actBtn.dataset.act === 'toggleSettings') {
+      showSettings = !showSettings;
+      syncPaneUI();
+    } else if (actBtn.dataset.act === 'toggleView') {
+      showSettings = false;
       viewMode = viewMode === 'pages' ? 'scroll' : 'pages';
       try { localStorage.setItem(VIEW_KEY, viewMode); } catch {}
       turnDir = '';
+      syncPaneUI();
       syncViewUI();
       syncEntriesUI();
-      renderDrawerSettings();
-      return;
-    }
-
-    if (actBtn.dataset.act === 'write' && currentChatId && !writing) {
+    } else if (actBtn.dataset.act === 'injectOff') {
+      void saveInjectPatch({ injectEnabled: false });
+    } else if (actBtn.dataset.act === 'write' && currentChatId && !writing) {
       writing = true;
       errorText = '';
       syncErrorUI();
@@ -1845,9 +1925,8 @@ export function setup(ctx: any) {
           currentPageIdx = Math.max(0, entries.length - 1);
           turnDir = 'next';
         }
-        if (typeof res?.lastAutoAtCount === 'number') lastAutoAtCount = res.lastAutoAtCount;
-        syncEntriesUI();
-        renderDrawerSettings();
+        if (res?.meta) meta = { ...meta, ...res.meta };
+        syncAll();
       } catch (err: any) {
         errorText = err?.message || String(err);
         syncErrorUI();
@@ -1858,6 +1937,31 @@ export function setup(ctx: any) {
     }
   });
 
+  overlay.addEventListener('change', (e: Event) => {
+    const target = e.target as HTMLElement;
+    if (target?.id === 'sdry_set_conn') {
+      void saveSettingsPatch({ connectionId: (target as HTMLSelectElement).value });
+    } else if (target?.id === 'sdry_set_every') {
+      const n = Math.max(3, Math.min(100, Math.round(Number((target as HTMLInputElement).value) || 15)));
+      void saveSettingsPatch({ autoEvery: n });
+    } else if (target?.id === 'sdry_set_autostyle') {
+      void saveSettingsPatch({ autoStyle: (target as HTMLSelectElement).value as EntryStyle });
+    } else if (target?.id === 'sdry_set_art') {
+      const inp = target as HTMLInputElement;
+      if (!inp.files?.[0]) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          customArtUrl = reader.result;
+          try { localStorage.setItem(ART_KEY, customArtUrl); } catch {}
+          syncArtUI();
+          renderSettingsPane();
+        }
+      };
+      reader.readAsDataURL(inp.files[0]);
+    }
+  });
+
   // Subscribe to Lumiverse chat switches and finished generations (Auto-Write)
   const unsubs: Array<() => void> = [];
   if (typeof ctx.events?.on === 'function') {
@@ -1865,6 +1969,7 @@ export function setup(ctx: any) {
       currentChatId = p?.chatId || null;
       entries = [];
       chatInfo = null;
+      meta = { lastAutoAtCount: 0, injectEnabled: false, injectMode: 'found', pinnedIds: [] };
       hasUnreadAuto = false;
       currentPageIdx = 0;
       if (currentChatId) void loadJournal(true);
@@ -1883,26 +1988,18 @@ export function setup(ctx: any) {
           if (typeof res?.messageCount === 'number' && chatInfo) {
             chatInfo.messageCount = res.messageCount;
           }
-          if (typeof res?.lastAutoAtCount === 'number') {
-            lastAutoAtCount = res.lastAutoAtCount;
-          }
+          if (res?.meta) meta = { ...meta, ...res.meta };
           if (res?.triggered && Array.isArray(res.entries)) {
             entries = res.entries;
             currentPageIdx = Math.max(0, entries.length - 1);
             if (!isOpen) hasUnreadAuto = true;
-            syncEntriesUI();
+            syncAll();
           }
-          renderDrawerSettings();
         })
         .catch(() => {});
     });
     if (typeof u2 === 'function') unsubs.push(u2);
   }
-
-  const unsubActivate = tab.onActivate?.(() => {
-    void loadJournal(false);
-  });
-  if (typeof unsubActivate === 'function') unsubs.push(unsubActivate);
 
   currentChatId = detectChatIdFromUrl();
   syncAll();
@@ -1912,12 +2009,12 @@ export function setup(ctx: any) {
     window.removeEventListener('resize', onResize);
     window.removeEventListener('keydown', onKeyDown);
     unsubBackend?.();
-    for (const u of unsubs) u();
+    unsubActionClick?.();
+    composerAction?.destroy?.();
     for (const [, entry] of pending) entry.reject(new Error('Extension unloaded'));
     pending.clear();
     pill.remove();
     overlay.remove();
     styleEl.remove();
-    tab.destroy?.();
   };
-  }
+                   }
