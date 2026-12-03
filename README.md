@@ -71,7 +71,7 @@ Want to roleplay stumbling across your character's hidden notebook or unsent let
 1. Open **Settings → Extensions** in Lumiverse.
 2. Click **Install from URL** and paste:
    ```text
-   https://github.com/decayintime/SecretDiary-Lumiverse
+   https://github.com/decayintime/Secret-Diary.git
    ```
 3. Approve the requested permissions when prompted:
 
