@@ -1,15 +1,18 @@
 /**
- * Secret Diary — Lumiverse Spindle Backend
+ * Secret Diary — Lumiverse Spindle Backend (v1.1.0)
  *
  * - 3 distinct in-character formats: Private Diary, Unspoken Monologue, Unsent Letter
  * - Connection Profile picker (saved per user)
  * - Auto-Write every N messages (configurable per user, tracked per chat)
+ * - Optional Prompt Injection per chat (`found` = user discovered the diary, `memory` = private continuity)
+ *   with support for pinning specific entries or injecting the latest 3 entries
  * - Operator-scoped safe: forwards `userId` and replies with `frontendSessionId`
  */
 
 declare const spindle: any;
 
 type EntryStyle = 'diary' | 'monologue' | 'letter';
+type InjectMode = 'found' | 'memory';
 
 interface DiaryEntry {
   id: string;
@@ -43,6 +46,13 @@ interface DiarySettings {
   autoStyle: EntryStyle;
 }
 
+interface ChatMeta {
+  lastAutoAtCount: number;
+  injectEnabled: boolean;
+  injectMode: InjectMode;
+  pinnedIds: string[];
+}
+
 const DEFAULT_SETTINGS: DiarySettings = {
   connectionId: '',
   autoEnabled: false,
@@ -50,7 +60,13 @@ const DEFAULT_SETTINGS: DiarySettings = {
   autoStyle: 'diary',
 };
 
-// Prevent concurrent auto-generations on the same user+chat
+const DEFAULT_META: ChatMeta = {
+  lastAutoAtCount: 0,
+  injectEnabled: false,
+  injectMode: 'found',
+  pinnedIds: [],
+};
+
 const autoInFlight = new Set<string>();
 
 function replyTo(payload: Record<string, unknown>, userId?: string, frontendSessionId?: string) {
@@ -146,25 +162,36 @@ async function writeEntries(chatId: string, entries: DiaryEntry[], userId?: stri
   await spindle.userStorage.setJson(storageKey(chatId), entries, { ...uOpt });
 }
 
-async function readChatMeta(chatId: string, userId?: string): Promise<{ lastAutoAtCount: number }> {
+async function readChatMeta(chatId: string, userId?: string): Promise<ChatMeta> {
   const uOpt = userId ? { userId } : {};
   const m = await spindle.userStorage
-    .getJson(metaKey(chatId), { fallback: { lastAutoAtCount: 0 }, ...uOpt })
-    .catch(() => ({ lastAutoAtCount: 0 }));
-  return { lastAutoAtCount: Number(m?.lastAutoAtCount) || 0 };
+    .getJson(metaKey(chatId), { fallback: {}, ...uOpt })
+    .catch(() => ({}));
+  return {
+    lastAutoAtCount: Number(m?.lastAutoAtCount) || 0,
+    injectEnabled: Boolean(m?.injectEnabled),
+    injectMode: m?.injectMode === 'memory' ? 'memory' : 'found',
+    pinnedIds: Array.isArray(m?.pinnedIds) ? m.pinnedIds.map(String) : [],
+  };
 }
 
-async function writeChatMeta(chatId: string, lastAutoAtCount: number, userId?: string) {
+async function writeChatMeta(chatId: string, patch: Partial<ChatMeta>, userId?: string): Promise<ChatMeta> {
   const uOpt = userId ? { userId } : {};
-  await spindle.userStorage.setJson(metaKey(chatId), { lastAutoAtCount }, { ...uOpt });
+  const prev = await readChatMeta(chatId, userId);
+  const next: ChatMeta = {
+    lastAutoAtCount: patch.lastAutoAtCount !== undefined ? Number(patch.lastAutoAtCount) || 0 : prev.lastAutoAtCount,
+    injectEnabled: patch.injectEnabled !== undefined ? Boolean(patch.injectEnabled) : prev.injectEnabled,
+    injectMode: patch.injectMode === 'memory' ? 'memory' : patch.injectMode === 'found' ? 'found' : prev.injectMode,
+    pinnedIds: Array.isArray(patch.pinnedIds) ? [...new Set(patch.pinnedIds.map(String))] : prev.pinnedIds,
+  };
+  await spindle.userStorage.setJson(metaKey(chatId), next, { ...uOpt });
+  return next;
 }
 
 async function getChatContextInfo(chatId: string, userId?: string) {
   const uOpt = userId ? { userId } : {};
   let chat: any = null;
-  try {
-    chat = await spindle.chats.get(chatId);
-  } catch {}
+  try { chat = await spindle.chats.get(chatId); } catch {}
   if (!chat) {
     try {
       const all = await spindle.chats.list({ limit: 200, offset: 0, ...uOpt });
@@ -175,9 +202,7 @@ async function getChatContextInfo(chatId: string, userId?: string) {
   let character: any = null;
   if (chat?.character_id) {
     const cid = String(chat.character_id);
-    try {
-      character = await spindle.characters.get(cid);
-    } catch {}
+    try { character = await spindle.characters.get(cid); } catch {}
     if (!character) {
       try {
         const allChars = await spindle.characters.list({ limit: 200, offset: 0, ...uOpt });
@@ -186,7 +211,6 @@ async function getChatContextInfo(chatId: string, userId?: string) {
     }
   }
 
-  // Fallback: inspect last assistant message name if character card lookup was unavailable
   let fallbackCharName = '';
   let messageCount = 0;
   try {
@@ -239,9 +263,7 @@ function parseDiaryJson(
           unspoken: String(obj.unspoken || '').trim().slice(0, 220),
         };
       }
-    } catch {
-      // Fallback below
-    }
+    } catch {}
   }
 
   return {
@@ -300,12 +322,8 @@ async function generateDiaryEntry(
   }
 
   let chosenConnId = requestedConnectionId || settings.connectionId || '';
-  if (chosenConnId && !connections.some((c) => c.id === chosenConnId)) {
-    chosenConnId = '';
-  }
-  if (!chosenConnId && !connections.some((c) => c.isDefault)) {
-    chosenConnId = connections[0].id;
-  }
+  if (chosenConnId && !connections.some((c) => c.id === chosenConnId)) chosenConnId = '';
+  if (!chosenConnId && !connections.some((c) => c.isDefault)) chosenConnId = connections[0].id;
 
   let messages: any[] = [];
   try {
@@ -366,7 +384,7 @@ ${schema}`;
 
   const raw = String(result?.content || '').trim();
   if (!raw) {
-    throw new Error('The model returned an empty response. Try picking another Connection Profile above.');
+    throw new Error('The model returned an empty response. Try picking another Connection Profile in Diary Settings.');
   }
 
   const parsed = parseDiaryJson(raw, info.characterName, style);
@@ -391,9 +409,79 @@ ${schema}`;
   const updated = [entry, ...existing].slice(0, 80);
   await writeEntries(chatId, updated, userId);
   if (info.messageCount > 0) {
-    await writeChatMeta(chatId, info.messageCount, userId);
+    await writeChatMeta(chatId, { lastAutoAtCount: info.messageCount }, userId);
   }
   return entry;
+}
+
+/**
+ * Format selected diary entries into a clean system prompt block for injection.
+ */
+function formatInjectedDiary(entries: DiaryEntry[], mode: InjectMode): string {
+  const charName = entries[0]?.characterName || 'the character';
+  const blocks = entries.map((e, i) => {
+    const kind = e.style === 'letter' ? 'Unsent Letter' : e.style === 'monologue' ? 'Unspoken Thought' : 'Diary Entry';
+    const parts = [
+      `--- ${kind} #${i + 1}: "${e.title}" (Mood: ${e.mood}) ---`,
+      e.salutation ? e.salutation : '',
+      e.body,
+      e.signoff ? `— ${e.signoff}` : '',
+      e.unspoken ? `[Margin note / P.S.: ${e.unspoken}]` : '',
+    ].filter(Boolean);
+    return parts.join('\n');
+  });
+
+  if (mode === 'found') {
+    return `[Secret Diary — Reference Context]
+Below are private ${charName} journal pages / unsent letters that exist in-world. If the user's character discovers, reads, quotes, or confronts ${charName} about these pages in the scene, ${charName} knows these are their exact private words and should react authentically in character (embarrassment, defensiveness, vulnerability, etc.). Do not mention the diary unless the scene brings it up.
+
+${blocks.join('\n\n')}`;
+  }
+
+  return `[Secret Diary — Private Inner Continuity]
+Below are ${charName}'s own private, unspoken journal entries written earlier in this story. Treat them as ${charName}'s authentic hidden feelings and memories that subtly color their subtext—keep them private unless directly uncovered in-character.
+
+${blocks.join('\n\n')}`;
+}
+
+// Prompt Interceptor: injects diary entries ONLY when toggled ON for the active chat
+if (typeof spindle.registerInterceptor === 'function') {
+  spindle.registerInterceptor(async (messages: any[], context: any) => {
+    const chatId = context?.chatId ? String(context.chatId) : '';
+    const targetUserId = context?.userId ? String(context.userId) : undefined;
+    if (!chatId) return messages;
+
+    const meta = await readChatMeta(chatId, targetUserId);
+    if (!meta.injectEnabled) return messages;
+
+    const allEntries = await readEntries(chatId, targetUserId);
+    if (!allEntries.length) return messages;
+
+    // Use pinned entries if any are pinned; otherwise inject the 3 most recent entries (oldest -> newest)
+    let chosen: DiaryEntry[];
+    if (meta.pinnedIds.length > 0) {
+      const pinSet = new Set(meta.pinnedIds);
+      chosen = allEntries.filter((e) => pinSet.has(e.id)).reverse();
+      if (!chosen.length) chosen = allEntries.slice(0, 3).reverse();
+    } else {
+      chosen = allEntries.slice(0, 3).reverse();
+    }
+
+    const block = formatInjectedDiary(chosen, meta.injectMode);
+    const nextMessages = Array.isArray(messages) ? [...messages] : [];
+    const insertIdx = nextMessages.length > 0 ? nextMessages.length - 1 : 0;
+    nextMessages.splice(insertIdx, 0, { role: 'system' as const, content: block });
+
+    return {
+      messages: nextMessages,
+      breakdown: [
+        {
+          messageIndex: insertIdx,
+          name: meta.injectMode === 'found' ? `Secret Diary (Found · ${chosen.length})` : `Secret Diary (Memory · ${chosen.length})`,
+        },
+      ],
+    };
+  }, 85);
 }
 
 spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionId?: string) => {
@@ -417,34 +505,68 @@ spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionI
         ]);
 
         if (!chatId) {
-          ok({ empty: true, entries: [], info: null, connections, settings, lastAutoAtCount: 0 });
+          ok({ empty: true, entries: [], info: null, connections, settings, meta: DEFAULT_META });
           break;
         }
-        const [entries, info, meta] = await Promise.all([
+        const [entries, info, rawMeta] = await Promise.all([
           readEntries(chatId, userId),
           getChatContextInfo(chatId, userId),
           readChatMeta(chatId, userId),
         ]);
-        // Initialize baseline on first load so turning on Auto-Write doesn't fire retroactively on old chats
-        let lastAutoAtCount = meta.lastAutoAtCount;
-        if (lastAutoAtCount === 0 && info.messageCount > 0) {
-          lastAutoAtCount = info.messageCount;
-          await writeChatMeta(chatId, lastAutoAtCount, userId);
+
+        let meta = rawMeta;
+        if (meta.lastAutoAtCount === 0 && info.messageCount > 0) {
+          meta = await writeChatMeta(chatId, { lastAutoAtCount: info.messageCount }, userId);
         }
-        ok({ empty: false, entries, info, connections, settings, lastAutoAtCount });
+        ok({ empty: false, entries, info, connections, settings, meta });
         break;
       }
 
       case 'sdry_save_settings': {
         const saved = await saveSettings(payload.settings || {}, userId);
-        // When user turns on Auto-Write on an active chat, reset baseline to current count
-        if (saved.autoEnabled && payload.chatId) {
-          const info = await getChatContextInfo(String(payload.chatId), userId);
-          if (info.messageCount > 0) {
-            await writeChatMeta(String(payload.chatId), info.messageCount, userId);
+        let meta = DEFAULT_META;
+        if (payload.chatId) {
+          const cid = String(payload.chatId);
+          if (saved.autoEnabled) {
+            const info = await getChatContextInfo(cid, userId);
+            if (info.messageCount > 0) {
+              meta = await writeChatMeta(cid, { lastAutoAtCount: info.messageCount }, userId);
+            } else {
+              meta = await readChatMeta(cid, userId);
+            }
+          } else {
+            meta = await readChatMeta(cid, userId);
           }
         }
-        ok({ settings: saved });
+        ok({ settings: saved, meta });
+        break;
+      }
+
+      case 'sdry_set_inject': {
+        const chatId = String(payload.chatId || '');
+        if (!chatId) throw new Error('Open a chat first to configure Prompt Injection.');
+        const patch: Partial<ChatMeta> = {};
+        if (typeof payload.injectEnabled === 'boolean') patch.injectEnabled = payload.injectEnabled;
+        if (payload.injectMode === 'found' || payload.injectMode === 'memory') patch.injectMode = payload.injectMode;
+        if (Array.isArray(payload.pinnedIds)) patch.pinnedIds = payload.pinnedIds.map(String);
+        const meta = await writeChatMeta(chatId, patch, userId);
+        ok({ meta });
+        break;
+      }
+
+      case 'sdry_toggle_pin': {
+        const chatId = String(payload.chatId || '');
+        const entryId = String(payload.entryId || '');
+        if (!chatId || !entryId) throw new Error('Missing chat or entry ID.');
+        const prev = await readChatMeta(chatId, userId);
+        const has = prev.pinnedIds.includes(entryId);
+        const nextPins = has
+          ? prev.pinnedIds.filter((id) => id !== entryId)
+          : [...prev.pinnedIds, entryId];
+        // Pinning an entry automatically turns Prompt Injection ON so it works in 1 tap
+        const nextEnabled = has ? prev.injectEnabled : true;
+        const meta = await writeChatMeta(chatId, { pinnedIds: nextPins, injectEnabled: nextEnabled }, userId);
+        ok({ meta });
         break;
       }
 
@@ -455,8 +577,11 @@ spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionI
           payload.style === 'monologue' || payload.style === 'letter' ? payload.style : 'diary';
         const connectionId = String(payload.connectionId || '');
         const entry = await generateDiaryEntry(chatId, style, connectionId, userId, false);
-        const entries = await readEntries(chatId, userId);
-        ok({ entry, entries, lastAutoAtCount: entry.messageCountAtTime });
+        const [entries, meta] = await Promise.all([
+          readEntries(chatId, userId),
+          readChatMeta(chatId, userId),
+        ]);
+        ok({ entry, entries, meta });
         break;
       }
 
@@ -478,21 +603,24 @@ spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionI
         if (count <= 0) { ok({ triggered: false }); break; }
 
         if (meta.lastAutoAtCount === 0) {
-          await writeChatMeta(chatId, count, userId);
-          ok({ triggered: false, messageCount: count, lastAutoAtCount: count });
+          const nextMeta = await writeChatMeta(chatId, { lastAutoAtCount: count }, userId);
+          ok({ triggered: false, messageCount: count, meta: nextMeta });
           break;
         }
 
         if (count - meta.lastAutoAtCount < settings.autoEvery) {
-          ok({ triggered: false, messageCount: count, lastAutoAtCount: meta.lastAutoAtCount });
+          ok({ triggered: false, messageCount: count, meta });
           break;
         }
 
         autoInFlight.add(lockKey);
         try {
           const entry = await generateDiaryEntry(chatId, settings.autoStyle, settings.connectionId, userId, true);
-          const entries = await readEntries(chatId, userId);
-          ok({ triggered: true, entry, entries, messageCount: count, lastAutoAtCount: count });
+          const [entries, nextMeta] = await Promise.all([
+            readEntries(chatId, userId),
+            readChatMeta(chatId, userId),
+          ]);
+          ok({ triggered: true, entry, entries, messageCount: count, meta: nextMeta });
         } finally {
           autoInFlight.delete(lockKey);
         }
@@ -502,10 +630,17 @@ spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionI
       case 'sdry_delete': {
         const chatId = String(payload.chatId || '');
         const entryId = String(payload.entryId || '');
-        const entries = await readEntries(chatId, userId);
+        const [entries, prevMeta] = await Promise.all([
+          readEntries(chatId, userId),
+          readChatMeta(chatId, userId),
+        ]);
         const next = entries.filter((e) => e.id !== entryId);
         await writeEntries(chatId, next, userId);
-        ok({ entries: next });
+        let meta = prevMeta;
+        if (prevMeta.pinnedIds.includes(entryId)) {
+          meta = await writeChatMeta(chatId, { pinnedIds: prevMeta.pinnedIds.filter((id) => id !== entryId) }, userId);
+        }
+        ok({ entries: next, meta });
         break;
       }
 
