@@ -1,12 +1,10 @@
 /**
  * Secret Diary — Lumiverse Spindle Frontend
  *
- * Features:
- * - Connection Profile selector (pick any Lumiverse model/profile for diary entries)
- * - 4 built-in themes: Baroque (gilded parchment & clouds), Modern (dark glass),
- *   Noir (obsidian & champagne gold Tarot vibe), and Rose (blush stationery)
- * - Optional Custom Frame upload with `mix-blend-mode: multiply` for white-bg art
- * - Draggable 26px floating mini-pill that adapts to your chosen theme
+ * - Persistent DOM shell (zero blink / zero scroll-jump when switching themes or modes)
+ * - 3 distinct entry layouts: Private Diary, Unspoken Monologue, Unsent Letter (with wax seal)
+ * - 4 smooth CSS-variable themes: Baroque, Modern, Noir, Rose
+ * - Auto-Write every N messages with live countdown & glowing pill indicator
  */
 
 const QUILL_ICON_SVG =
@@ -44,8 +42,6 @@ const CORNER_SVG_URI =
       <path d="M0 0 H148 C126 10 118 22 102 22 C94 34 78 36 66 30 C58 46 40 54 24 50 C20 70 10 86 0 98 Z" fill="#3a5a6b" fill-opacity="0.26"/>
       <path d="M168 2 C142 10 132 26 114 27 C106 40 88 44 73 37 C66 56 46 66 28 61 C24 85 11 103 2 115" stroke="#b68d40" stroke-width="1.8" stroke-linecap="round"/>
       <path d="M144 2 C122 12 116 23 101 23 C93 34 78 37 66 31 C58 47 41 55 24 51 C20 71 9 86 2 96" stroke="#d4af6a" stroke-width="1.2" stroke-linecap="round" stroke-opacity="0.9"/>
-      <path d="M22 16 C32 10 44 14 40 24 C36 32 24 28 28 21" stroke="#b68d40" stroke-width="1.2" stroke-linecap="round"/>
-      <path d="M58 10 C68 6 78 11 73 19 C69 25 60 22 63 16" stroke="#c9a255" stroke-width="1.1" stroke-linecap="round"/>
       <circle cx="92" cy="14" r="2" fill="#d4af6a"/>
       <circle cx="14" cy="40" r="2" fill="#d4af6a"/>
     </svg>`,
@@ -55,6 +51,8 @@ const FONT_LINK =
   'https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,400;1,600&display=swap';
 
 type DiaryTheme = 'baroque' | 'modern' | 'noir' | 'rose';
+type EntryStyle = 'diary' | 'monologue' | 'letter';
+
 const THEMES: Array<{ id: DiaryTheme; label: string }> = [
   { id: 'baroque', label: 'Baroque' },
   { id: 'modern', label: 'Modern' },
@@ -62,8 +60,26 @@ const THEMES: Array<{ id: DiaryTheme; label: string }> = [
   { id: 'rose', label: 'Rose' },
 ];
 
+const STYLE_META: Record<EntryStyle, { label: string; cta: string; hint: string }> = {
+  diary: {
+    label: 'Diary',
+    cta: '✦ Write Diary Entry',
+    hint: 'Late-night past-tense reflection on what just happened.',
+  },
+  monologue: {
+    label: 'Monologue',
+    cta: '✦ Capture Monologue',
+    hint: 'Raw present-tense stream of consciousness happening right now.',
+  },
+  letter: {
+    label: 'Unsent Letter',
+    cta: '✦ Compose Unsent Letter',
+    hint: 'A private letter addressed to you—sealed and never sent.',
+  },
+};
+
 const STYLE_CSS = `
-/* ---------- Floating Mini-Pill (Theme-Adaptive) ---------- */
+/* ---------- Floating Mini-Pill ---------- */
 #sdry_pill {
   position: fixed !important;
   z-index: 3530 !important;
@@ -81,12 +97,19 @@ const STYLE_CSS = `
   user-select: none !important;
   -webkit-user-select: none !important;
   touch-action: none !important;
-  transition: transform 0.15s ease !important;
+  transition: transform 0.16s ease, background 0.25s ease, border-color 0.25s ease, color 0.25s ease, box-shadow 0.25s ease !important;
 }
 #sdry_pill[hidden] { display: none !important; }
 #sdry_pill:active { transform: scale(0.95) !important; }
 #sdry_pill .sdry-star { font-size: 11px !important; line-height: 1 !important; }
 #sdry_pill .sdry-cnt { font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif !important; font-size: 10.5px !important; font-weight: 800 !important; }
+#sdry_pill .sdry-new-dot {
+  width: 6px !important;
+  height: 6px !important;
+  border-radius: 50% !important;
+  background: #f472b6 !important;
+  box-shadow: 0 0 8px #f472b6 !important;
+}
 
 #sdry_pill[data-theme="baroque"] {
   background: linear-gradient(135deg, rgba(244, 236, 221, 0.94), rgba(232, 220, 198, 0.94)) !important;
@@ -131,12 +154,12 @@ const STYLE_CSS = `
 #sdry_pill[data-theme="rose"] .sdry-star { color: #be5d7b !important; }
 #sdry_pill[data-theme="rose"] .sdry-cnt { color: #9d4560 !important; }
 
-/* ---------- Base Overlay & Sheet ---------- */
+/* ---------- Overlay & Smooth Sheet ---------- */
 #sdry_overlay {
   position: fixed !important;
   inset: 0 !important;
   z-index: 41100 !important;
-  background: rgba(8, 8, 12, 0.74) !important;
+  background: rgba(8, 8, 12, 0.72) !important;
   backdrop-filter: blur(11px) !important;
   -webkit-backdrop-filter: blur(11px) !important;
   display: flex !important;
@@ -144,15 +167,19 @@ const STYLE_CSS = `
   justify-content: center !important;
   padding: 16px !important;
   box-sizing: border-box !important;
-  animation: sdry-fade 0.18s ease !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transition: opacity 0.22s ease !important;
 }
-#sdry_overlay[hidden] { display: none !important; }
+#sdry_overlay.open {
+  opacity: 1 !important;
+  pointer-events: auto !important;
+}
 #sdry_overlay *, #sdry_overlay *::before, #sdry_overlay *::after {
   box-sizing: border-box !important;
   margin: 0;
   padding: 0;
 }
-@keyframes sdry-fade { from { opacity: 0; } to { opacity: 1; } }
 
 #sdry_overlay .sdry-book {
   position: relative !important;
@@ -163,11 +190,16 @@ const STYLE_CSS = `
   flex-direction: column !important;
   border-radius: 22px !important;
   overflow: hidden !important;
-  animation: sdry-rise 0.24s cubic-bezier(0.22, 1, 0.36, 1) !important;
+  transform: translateY(18px) scale(0.98) !important;
+  transition:
+    transform 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+    background 0.3s ease,
+    color 0.26s ease,
+    border-color 0.26s ease,
+    box-shadow 0.3s ease !important;
 }
-@keyframes sdry-rise {
-  from { opacity: 0; transform: translateY(18px) scale(0.97); }
-  to { opacity: 1; transform: none; }
+#sdry_overlay.open .sdry-book {
+  transform: translateY(0) scale(1) !important;
 }
 
 @media (max-width: 600px) {
@@ -192,10 +224,10 @@ const STYLE_CSS = `
   --sdry-text: #2b2017;
   --sdry-muted: #6b5642;
   --sdry-kicker: #3a5d6e;
-  --sdry-card: rgba(255, 252, 245, 0.76);
-  --sdry-card-border: rgba(182, 141, 64, 0.45);
-  --sdry-input-bg: rgba(255, 252, 246, 0.85);
-  --sdry-chip-bg: rgba(255, 252, 246, 0.65);
+  --sdry-card: rgba(255, 252, 245, 0.78);
+  --sdry-card-border: rgba(182, 141, 64, 0.42);
+  --sdry-input-bg: rgba(255, 252, 246, 0.9);
+  --sdry-chip-bg: rgba(255, 252, 246, 0.68);
   --sdry-chip-on-bg: linear-gradient(135deg, #3a5d6e, #2b4654);
   --sdry-chip-on-txt: #f7f1e3;
   --sdry-cta-bg: linear-gradient(135deg, #c9a255 0%, #b08438 100%);
@@ -206,6 +238,7 @@ const STYLE_CSS = `
   --sdry-mood-txt: #2f4d5c;
   --sdry-unspoken-bg: rgba(182, 141, 64, 0.1);
   --sdry-unspoken-bar: #b68d40;
+  --sdry-seal: #8f2d34;
   --sdry-crest-color: #9e7430;
   --sdry-crest-bg: #f3e6cf;
   --sdry-crest-moon: #2f4d5c;
@@ -235,6 +268,7 @@ const STYLE_CSS = `
   --sdry-mood-txt: #c7d2fe;
   --sdry-unspoken-bg: rgba(244, 114, 182, 0.09);
   --sdry-unspoken-bar: #f472b6;
+  --sdry-seal: #ec4899;
   --sdry-crest-color: #a5b4fc;
   --sdry-crest-bg: #161621;
   --sdry-crest-moon: #f472b6;
@@ -264,6 +298,7 @@ const STYLE_CSS = `
   --sdry-mood-txt: #e6cb95;
   --sdry-unspoken-bg: rgba(200, 169, 110, 0.08);
   --sdry-unspoken-bar: #c8a96e;
+  --sdry-seal: #7f2930;
   --sdry-crest-color: #c8a96e;
   --sdry-crest-bg: #111015;
   --sdry-crest-moon: #c8a96e;
@@ -293,6 +328,7 @@ const STYLE_CSS = `
   --sdry-mood-txt: #8f3e5a;
   --sdry-unspoken-bg: rgba(181, 88, 119, 0.08);
   --sdry-unspoken-bar: #b55877;
+  --sdry-seal: #9d3c5b;
   --sdry-crest-color: #b55877;
   --sdry-crest-bg: #fdf5f7;
   --sdry-crest-moon: #8f3e5a;
@@ -309,15 +345,23 @@ const STYLE_CSS = `
   font-family: var(--sdry-font-body) !important;
 }
 
-/* Baroque cloud corners (shown on Baroque theme when no custom image is set) */
+/* Smooth art layer visibility */
+#sdry_overlay .sdry-corners {
+  position: absolute !important;
+  inset: 0 !important;
+  pointer-events: none !important;
+  z-index: 1 !important;
+  opacity: 0 !important;
+  transition: opacity 0.3s ease !important;
+}
+#sdry_overlay .sdry-book[data-theme="baroque"]:not(.has-custom-art) .sdry-corners {
+  opacity: 0.9 !important;
+}
 #sdry_overlay .sdry-corner {
   position: absolute !important;
   width: 150px !important;
   height: 100px !important;
   background: url("${CORNER_SVG_URI}") no-repeat center / contain !important;
-  pointer-events: none !important;
-  z-index: 1 !important;
-  opacity: 0.9 !important;
 }
 #sdry_overlay .sdry-corner.tl { top: 0 !important; left: 0 !important; }
 #sdry_overlay .sdry-corner.tr { top: 0 !important; right: 0 !important; transform: scaleX(-1) !important; }
@@ -331,12 +375,14 @@ const STYLE_CSS = `
   background-position: center !important;
   background-repeat: no-repeat !important;
   mix-blend-mode: multiply !important;
-  opacity: 0.85 !important;
+  opacity: 0 !important;
   pointer-events: none !important;
   z-index: 1 !important;
+  transition: opacity 0.3s ease !important;
 }
-#sdry_overlay .sdry-book[data-theme="modern"] .sdry-custom-art,
-#sdry_overlay .sdry-book[data-theme="noir"] .sdry-custom-art {
+#sdry_overlay .sdry-book.has-custom-art .sdry-custom-art { opacity: 0.85 !important; }
+#sdry_overlay .sdry-book.has-custom-art[data-theme="modern"] .sdry-custom-art,
+#sdry_overlay .sdry-book.has-custom-art[data-theme="noir"] .sdry-custom-art {
   mix-blend-mode: screen !important;
   opacity: 0.22 !important;
 }
@@ -364,6 +410,7 @@ const STYLE_CSS = `
   object-fit: cover !important;
   object-position: center 15% !important;
   border: 1.5px solid var(--sdry-border) !important;
+  transition: border-color 0.25s ease !important;
 }
 #sdry_overlay .sdry-head-txt { min-width: 0 !important; }
 #sdry_overlay .sdry-kicker {
@@ -373,6 +420,7 @@ const STYLE_CSS = `
   letter-spacing: 0.14em !important;
   text-transform: uppercase !important;
   color: var(--sdry-kicker) !important;
+  transition: color 0.25s ease !important;
 }
 #sdry_overlay .sdry-char-title {
   font-family: var(--sdry-font-head) !important;
@@ -382,6 +430,7 @@ const STYLE_CSS = `
   white-space: nowrap !important;
   overflow: hidden !important;
   text-overflow: ellipsis !important;
+  transition: color 0.25s ease !important;
 }
 #sdry_overlay .sdry-close {
   width: 32px !important;
@@ -394,6 +443,7 @@ const STYLE_CSS = `
   place-items: center !important;
   cursor: pointer !important;
   flex: none !important;
+  transition: background 0.25s ease, color 0.25s ease, border-color 0.25s ease !important;
 }
 
 #sdry_overlay .sdry-body {
@@ -407,7 +457,7 @@ const STYLE_CSS = `
   -webkit-overflow-scrolling: touch !important;
 }
 
-/* Theme Switcher Strip */
+/* Theme Switcher */
 #sdry_overlay .sdry-themes {
   display: grid !important;
   grid-template-columns: repeat(4, 1fr) !important;
@@ -416,6 +466,7 @@ const STYLE_CSS = `
   border-radius: 11px !important;
   background: var(--sdry-card) !important;
   border: 1px solid var(--sdry-card-border) !important;
+  transition: background 0.25s ease, border-color 0.25s ease !important;
 }
 #sdry_overlay .sdry-theme-btn {
   padding: 6px 4px !important;
@@ -427,8 +478,9 @@ const STYLE_CSS = `
   font-size: 11px !important;
   font-weight: 700 !important;
   cursor: pointer !important;
-  transition: all 0.15s ease !important;
+  transition: background 0.22s ease, color 0.22s ease, transform 0.14s ease !important;
 }
+#sdry_overlay .sdry-theme-btn:active { transform: scale(0.96) !important; }
 #sdry_overlay .sdry-theme-btn.on {
   background: var(--sdry-chip-on-bg) !important;
   color: var(--sdry-chip-on-txt) !important;
@@ -439,6 +491,15 @@ const STYLE_CSS = `
   justify-content: center !important;
   color: var(--sdry-crest-color) !important;
   margin: -4px 0 -4px !important;
+  max-height: 40px !important;
+  overflow: hidden !important;
+  opacity: 1 !important;
+  transition: opacity 0.25s ease, max-height 0.25s ease, color 0.25s ease !important;
+}
+#sdry_overlay .sdry-book[data-theme="modern"] .sdry-crest-row {
+  max-height: 0 !important;
+  opacity: 0 !important;
+  margin: 0 !important;
 }
 
 /* Composer */
@@ -450,6 +511,7 @@ const STYLE_CSS = `
   display: flex !important;
   flex-direction: column !important;
   gap: 9px !important;
+  transition: background 0.25s ease, border-color 0.25s ease !important;
 }
 #sdry_overlay .sdry-conn-wrap {
   display: flex !important;
@@ -458,13 +520,14 @@ const STYLE_CSS = `
 }
 #sdry_overlay .sdry-conn-lbl {
   font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif !important;
-  font-size: 10.5px !important;
+  font-size: 10px !important;
   font-weight: 700 !important;
-  letter-spacing: 0.06em !important;
+  letter-spacing: 0.07em !important;
   text-transform: uppercase !important;
   color: var(--sdry-muted) !important;
 }
-#sdry_overlay .sdry-select {
+#sdry_overlay .sdry-select,
+#sdry_overlay .sdry-num-input {
   width: 100% !important;
   padding: 8px 10px !important;
   border-radius: 9px !important;
@@ -475,6 +538,7 @@ const STYLE_CSS = `
   font-size: 12.5px !important;
   font-weight: 600 !important;
   outline: none !important;
+  transition: background 0.25s ease, color 0.25s ease, border-color 0.25s ease !important;
 }
 #sdry_overlay .sdry-styles {
   display: grid !important;
@@ -482,7 +546,7 @@ const STYLE_CSS = `
   gap: 6px !important;
 }
 #sdry_overlay .sdry-style-btn {
-  padding: 7px 6px !important;
+  padding: 8px 6px !important;
   border-radius: 9px !important;
   border: 1px solid var(--sdry-card-border) !important;
   background: var(--sdry-chip-bg) !important;
@@ -492,11 +556,21 @@ const STYLE_CSS = `
   font-weight: 700 !important;
   letter-spacing: 0.03em !important;
   cursor: pointer !important;
+  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease, transform 0.14s ease !important;
 }
+#sdry_overlay .sdry-style-btn:active { transform: scale(0.96) !important; }
 #sdry_overlay .sdry-style-btn.on {
   background: var(--sdry-chip-on-bg) !important;
   border-color: var(--sdry-border) !important;
   color: var(--sdry-chip-on-txt) !important;
+}
+#sdry_overlay .sdry-style-hint {
+  font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif !important;
+  font-size: 11.5px !important;
+  color: var(--sdry-muted) !important;
+  text-align: center !important;
+  line-height: 1.35 !important;
+  transition: color 0.25s ease !important;
 }
 #sdry_overlay .sdry-write-btn {
   width: 100% !important;
@@ -511,14 +585,26 @@ const STYLE_CSS = `
   letter-spacing: 0.06em !important;
   text-transform: uppercase !important;
   cursor: pointer !important;
+  transition: transform 0.14s ease, opacity 0.2s ease, background 0.25s ease, color 0.25s ease !important;
 }
+#sdry_overlay .sdry-write-btn:active:not(:disabled) { transform: scale(0.98) !important; }
 #sdry_overlay .sdry-write-btn:disabled {
   opacity: 0.5 !important;
   cursor: not-allowed !important;
 }
 
-/* Entries */
+/* ---------- 3 Distinct Entry Cards ---------- */
+#sdry_overlay .sdry-entries {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 12px !important;
+}
+@keyframes sdry-entry-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
 #sdry_overlay .sdry-entry {
+  position: relative !important;
   background: var(--sdry-card) !important;
   border: 1px solid var(--sdry-card-border) !important;
   border-radius: 14px !important;
@@ -526,7 +612,74 @@ const STYLE_CSS = `
   display: flex !important;
   flex-direction: column !important;
   gap: 10px !important;
+  animation: sdry-entry-in 0.24s ease !important;
+  transition: background 0.25s ease, border-color 0.25s ease, color 0.25s ease !important;
 }
+
+/* Variant 1: Diary (subtle lined journal feel) */
+#sdry_overlay .sdry-entry.is-diary .sdry-prose {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 25px,
+    rgba(182, 141, 64, 0.1) 26px
+  ) !important;
+  line-height: 26px !important;
+}
+
+/* Variant 2: Monologue (raw present-tense stream-of-consciousness card) */
+#sdry_overlay .sdry-entry.is-monologue {
+  border-left: 3px solid var(--sdry-kicker) !important;
+  border-radius: 6px 14px 14px 6px !important;
+  padding-left: 16px !important;
+}
+#sdry_overlay .sdry-entry.is-monologue .sdry-quote-mark {
+  font-family: "Cormorant Garamond", Georgia, serif !important;
+  font-size: 40px !important;
+  line-height: 0.5 !important;
+  color: var(--sdry-kicker) !important;
+  opacity: 0.45 !important;
+  margin-top: 6px !important;
+}
+#sdry_overlay .sdry-entry.is-monologue .sdry-prose {
+  font-style: italic !important;
+  line-height: 1.62 !important;
+}
+
+/* Variant 3: Unsent Letter (stationery + wax seal + salutation + signoff) */
+#sdry_overlay .sdry-entry.is-letter {
+  border: 1.5px double var(--sdry-border) !important;
+  padding-top: 18px !important;
+}
+#sdry_overlay .sdry-wax-seal {
+  position: absolute !important;
+  top: 12px !important;
+  right: 12px !important;
+  width: 28px !important;
+  height: 28px !important;
+  border-radius: 50% !important;
+  background: radial-gradient(circle at 35% 35%, rgba(255,255,255,0.28), transparent 55%), var(--sdry-seal) !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35), inset 0 0 0 2px rgba(255, 255, 255, 0.18) !important;
+  color: #f9ebd2 !important;
+  display: grid !important;
+  place-items: center !important;
+  font-size: 12px !important;
+}
+#sdry_overlay .sdry-salutation {
+  font-size: calc(var(--sdry-prose-size) + 1px) !important;
+  font-style: italic !important;
+  font-weight: 600 !important;
+  color: var(--sdry-text) !important;
+}
+#sdry_overlay .sdry-signoff {
+  text-align: right !important;
+  font-size: calc(var(--sdry-prose-size) + 1px) !important;
+  font-style: italic !important;
+  font-weight: 600 !important;
+  color: var(--sdry-kicker) !important;
+  padding-top: 4px !important;
+}
+
 #sdry_overlay .sdry-entry-head {
   display: flex !important;
   align-items: flex-start !important;
@@ -534,6 +687,9 @@ const STYLE_CSS = `
   gap: 8px !important;
   padding-bottom: 8px !important;
   border-bottom: 1px solid var(--sdry-card-border) !important;
+}
+#sdry_overlay .sdry-entry.is-letter .sdry-entry-head {
+  padding-right: 34px !important;
 }
 #sdry_overlay .sdry-entry-title {
   font-family: var(--sdry-font-head) !important;
@@ -606,6 +762,7 @@ const STYLE_CSS = `
   font-size: 11px !important;
   font-weight: 600 !important;
   cursor: pointer !important;
+  transition: background 0.18s ease, color 0.18s ease !important;
 }
 #sdry_overlay .sdry-mini-btn.del {
   color: #e16a76 !important;
@@ -637,8 +794,8 @@ const STYLE_CSS = `
   color: #e16a76 !important;
 }
 
-/* Custom Frame Art Picker */
-#sdry_overlay .sdry-art-box {
+/* Collapsible Panels (Auto-Write & Custom Art) */
+#sdry_overlay .sdry-panel {
   background: var(--sdry-card) !important;
   border: 1px solid var(--sdry-card-border) !important;
   border-radius: 12px !important;
@@ -646,18 +803,91 @@ const STYLE_CSS = `
   font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif !important;
   font-size: 12px !important;
   color: var(--sdry-muted) !important;
+  transition: background 0.25s ease, border-color 0.25s ease !important;
 }
-#sdry_overlay .sdry-art-box summary {
+#sdry_overlay .sdry-panel summary {
   cursor: pointer !important;
   font-size: 11.5px !important;
   font-weight: 700 !important;
   color: var(--sdry-kicker) !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  list-style: none !important;
 }
-#sdry_overlay .sdry-art-controls {
+#sdry_overlay .sdry-panel summary::-webkit-details-marker { display: none !important; }
+#sdry_overlay .sdry-panel-body {
   display: flex !important;
   flex-direction: column !important;
-  gap: 8px !important;
-  margin-top: 8px !important;
+  gap: 10px !important;
+  margin-top: 10px !important;
+}
+#sdry_overlay .sdry-toggle-row {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 10px !important;
+  color: var(--sdry-text) !important;
+  font-weight: 600 !important;
+}
+#sdry_overlay .sdry-switch {
+  width: 38px !important;
+  height: 22px !important;
+  border-radius: 999px !important;
+  border: 1px solid var(--sdry-card-border) !important;
+  background: var(--sdry-input-bg) !important;
+  position: relative !important;
+  cursor: pointer !important;
+  transition: background 0.22s ease, border-color 0.22s ease !important;
+}
+#sdry_overlay .sdry-switch::after {
+  content: "" !important;
+  position: absolute !important;
+  top: 2px !important;
+  left: 2px !important;
+  width: 16px !important;
+  height: 16px !important;
+  border-radius: 50% !important;
+  background: var(--sdry-muted) !important;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background 0.22s ease !important;
+}
+#sdry_overlay .sdry-switch.on {
+  background: var(--sdry-chip-on-bg) !important;
+  border-color: var(--sdry-border) !important;
+}
+#sdry_overlay .sdry-switch.on::after {
+  transform: translateX(16px) !important;
+  background: var(--sdry-chip-on-txt) !important;
+}
+#sdry_overlay .sdry-presets {
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+}
+#sdry_overlay .sdry-preset-btn {
+  padding: 6px 9px !important;
+  border-radius: 8px !important;
+  border: 1px solid var(--sdry-card-border) !important;
+  background: var(--sdry-chip-bg) !important;
+  color: var(--sdry-muted) !important;
+  font-size: 11.5px !important;
+  font-weight: 700 !important;
+  cursor: pointer !important;
+  transition: background 0.18s ease, color 0.18s ease !important;
+}
+#sdry_overlay .sdry-preset-btn.on {
+  background: var(--sdry-chip-on-bg) !important;
+  color: var(--sdry-chip-on-txt) !important;
+}
+#sdry_overlay .sdry-num-input {
+  width: 68px !important;
+  padding: 6px 8px !important;
+  text-align: center !important;
+}
+#sdry_overlay .sdry-auto-status {
+  font-size: 11px !important;
+  color: var(--sdry-kicker) !important;
+  font-weight: 600 !important;
 }
 #sdry_overlay .sdry-art-row {
   display: flex !important;
@@ -723,12 +953,28 @@ export function setup(ctx: any) {
     });
   }
 
-  // ---------- Theme State ----------
+  // ---------- State ----------
   let activeTheme: DiaryTheme = 'baroque';
   try {
     const saved = localStorage.getItem(THEME_KEY) as DiaryTheme | null;
     if (saved && THEMES.some((t) => t.id === saved)) activeTheme = saved;
   } catch {}
+
+  let customArtUrl = '';
+  try { customArtUrl = localStorage.getItem(ART_KEY) || ''; } catch {}
+
+  let currentChatId: string | null = null;
+  let entries: any[] = [];
+  let chatInfo: any = null;
+  let connections: Array<{ id: string; name: string; provider: string; model: string; isDefault: boolean }> = [];
+  let settings = { connectionId: '', autoEnabled: false, autoEvery: 15, autoStyle: 'diary' as EntryStyle };
+  let lastAutoAtCount = 0;
+  let selectedStyle: EntryStyle = 'diary';
+  let writing = false;
+  let errorText = '';
+  let copiedId = '';
+  let hasUnreadAuto = false;
+  let isOpen = false;
 
   // ---------- Floating Draggable Mini-Pill ----------
   document.getElementById('sdry_pill')?.remove();
@@ -786,18 +1032,122 @@ export function setup(ctx: any) {
     if (!moved) openJournal();
   });
 
-  // ---------- Journal Overlay ----------
+  // ---------- Persistent Modal Shell (Built ONCE — zero blink on theme/mode switches!) ----------
   document.getElementById('sdry_overlay')?.remove();
   const overlay = document.createElement('div');
   overlay.id = 'sdry_overlay';
-  overlay.hidden = true;
+  overlay.innerHTML = `
+    <div class="sdry-book" id="sdry_book" data-theme="${activeTheme}">
+      <div class="sdry-corners">
+        <div class="sdry-corner tl"></div>
+        <div class="sdry-corner tr"></div>
+        <div class="sdry-corner bl"></div>
+        <div class="sdry-corner br"></div>
+      </div>
+      <div class="sdry-custom-art" id="sdry_custom_art"></div>
+
+      <div class="sdry-topbar">
+        <div class="sdry-title-wrap">
+          <img class="sdry-av" id="sdry_av" alt="" style="display:none;" />
+          <div class="sdry-head-txt">
+            <div class="sdry-kicker">Secret Journal</div>
+            <div class="sdry-char-title" id="sdry_char_title">Secret Diary</div>
+          </div>
+        </div>
+        <button type="button" class="sdry-close" data-act="close" title="Close">${CLOSE_SVG}</button>
+      </div>
+
+      <div class="sdry-body">
+        <div class="sdry-themes" id="sdry_themes">
+          ${THEMES.map((t) => `<button type="button" class="sdry-theme-btn${activeTheme === t.id ? ' on' : ''}" data-theme-pick="${t.id}">${t.label}</button>`).join('')}
+        </div>
+
+        <div class="sdry-crest-row">${CELESTIAL_CREST_SVG}</div>
+
+        <div class="sdry-composer" id="sdry_composer" style="display:none;">
+          <div id="sdry_conn_slot"></div>
+          <div class="sdry-styles" id="sdry_styles_row">
+            ${(['diary', 'monologue', 'letter'] as EntryStyle[]).map((st) => `
+              <button type="button" class="sdry-style-btn${selectedStyle === st ? ' on' : ''}" data-style="${st}">${STYLE_META[st].label}</button>
+            `).join('')}
+          </div>
+          <div class="sdry-style-hint" id="sdry_style_hint">${esc(STYLE_META[selectedStyle].hint)}</div>
+          <button type="button" class="sdry-write-btn" id="sdry_write_btn" data-act="write">${STYLE_META[selectedStyle].cta}</button>
+        </div>
+
+        <div class="sdry-err" id="sdry_err" style="display:none;"></div>
+
+        <div class="sdry-entries" id="sdry_entries"></div>
+
+        <details class="sdry-panel" id="sdry_auto_panel">
+          <summary>
+            <span>✦ Auto-Write Settings</span>
+            <span id="sdry_auto_badge" style="opacity:0.75;font-weight:600;">Off</span>
+          </summary>
+          <div class="sdry-panel-body">
+            <div class="sdry-toggle-row">
+              <span>Auto-write entries</span>
+              <button type="button" class="sdry-switch" id="sdry_auto_toggle" data-act="toggleAuto" aria-label="Toggle Auto-Write"></button>
+            </div>
+            <div class="sdry-conn-wrap">
+              <span class="sdry-conn-lbl">Every how many messages</span>
+              <div class="sdry-presets" id="sdry_every_presets">
+                ${[5, 10, 15, 25].map((n) => `<button type="button" class="sdry-preset-btn" data-every="${n}">${n}</button>`).join('')}
+                <input type="number" class="sdry-num-input" id="sdry_every_input" min="3" max="100" value="15" />
+              </div>
+            </div>
+            <div class="sdry-conn-wrap">
+              <span class="sdry-conn-lbl">Auto-write format</span>
+              <select class="sdry-select" id="sdry_auto_style">
+                <option value="diary">Private Diary</option>
+                <option value="monologue">Unspoken Monologue</option>
+                <option value="letter">Unsent Letter</option>
+              </select>
+            </div>
+            <div class="sdry-auto-status" id="sdry_auto_status"></div>
+          </div>
+        </details>
+
+        <details class="sdry-panel">
+          <summary><span>✦ Custom Background Art</span></summary>
+          <div class="sdry-panel-body">
+            <p>Upload any JPG or PNG frame (like your cloud or cherub art). On light themes white backgrounds blend transparently automatically.</p>
+            <div class="sdry-art-row">
+              <label class="sdry-mini-btn" style="cursor:pointer;">
+                Choose Image
+                <input type="file" id="sdry_art_file" accept="image/*" style="display:none;" />
+              </label>
+              <button type="button" class="sdry-mini-btn del" id="sdry_clear_art" data-act="clearArt" style="display:none;">Reset to Default</button>
+            </div>
+          </div>
+        </details>
+      </div>
+    </div>
+  `;
   document.body.appendChild(overlay);
+
+  const bookEl = overlay.querySelector('#sdry_book') as HTMLElement;
+  const customArtEl = overlay.querySelector('#sdry_custom_art') as HTMLElement;
+  const clearArtBtn = overlay.querySelector('#sdry_clear_art') as HTMLElement;
+  const avEl = overlay.querySelector('#sdry_av') as HTMLImageElement;
+  const charTitleEl = overlay.querySelector('#sdry_char_title') as HTMLElement;
+  const composerEl = overlay.querySelector('#sdry_composer') as HTMLElement;
+  const connSlotEl = overlay.querySelector('#sdry_conn_slot') as HTMLElement;
+  const styleHintEl = overlay.querySelector('#sdry_style_hint') as HTMLElement;
+  const writeBtnEl = overlay.querySelector('#sdry_write_btn') as HTMLButtonElement;
+  const errEl = overlay.querySelector('#sdry_err') as HTMLElement;
+  const entriesEl = overlay.querySelector('#sdry_entries') as HTMLElement;
+  const autoBadgeEl = overlay.querySelector('#sdry_auto_badge') as HTMLElement;
+  const autoToggleEl = overlay.querySelector('#sdry_auto_toggle') as HTMLElement;
+  const everyInputEl = overlay.querySelector('#sdry_every_input') as HTMLInputElement;
+  const autoStyleEl = overlay.querySelector('#sdry_auto_style') as HTMLSelectElement;
+  const autoStatusEl = overlay.querySelector('#sdry_auto_status') as HTMLElement;
 
   overlay.addEventListener('click', (e) => {
     if (e.target === overlay) closeJournal();
   });
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'Escape' && !overlay.hidden) closeJournal();
+    if (e.key === 'Escape' && isOpen) closeJournal();
   };
   window.addEventListener('keydown', onKeyDown);
 
@@ -817,7 +1167,7 @@ export function setup(ctx: any) {
       <div style="padding:16px;display:flex;flex-direction:column;gap:12px;font-family:-apple-system,BlinkMacSystemFont,'Inter',sans-serif;">
         <div style="font-size:15px;font-weight:800;">Secret Diary</div>
         <p style="margin:0;opacity:0.75;font-size:13px;line-height:1.45;">
-          Open your character's private journal (Baroque, Modern, Noir, or Rose) and choose any Lumiverse connection profile to write entries.
+          Open your character's private journal (Diary, Monologue, or Unsent Letter) with 4 smooth themes and Auto-Write every N messages.
         </p>
         <button type="button" data-tab-act="open" style="padding:11px 16px;border-radius:999px;border:1px solid #b68d40;font-weight:800;font-size:13px;cursor:pointer;background:linear-gradient(135deg,#f4ecdd,#d9c39e);color:#2b2017;">
           Open Secret Diary
@@ -833,9 +1183,8 @@ export function setup(ctx: any) {
   tab.root.addEventListener('click', (e: MouseEvent) => {
     const btn = (e.target as HTMLElement)?.closest?.('[data-tab-act]') as HTMLElement | null;
     if (!btn) return;
-    if (btn.dataset.tabAct === 'open') {
-      openJournal();
-    } else if (btn.dataset.tabAct === 'togglePill') {
+    if (btn.dataset.tabAct === 'open') openJournal();
+    else if (btn.dataset.tabAct === 'togglePill') {
       pillHidden = !pillHidden;
       pill.hidden = pillHidden;
       try { localStorage.setItem(HIDE_KEY, pillHidden ? '1' : '0'); } catch {}
@@ -844,152 +1193,217 @@ export function setup(ctx: any) {
     }
   });
 
-  // ---------- State ----------
-  let currentChatId: string | null = null;
-  let entries: any[] = [];
-  let chatInfo: any = null;
-  let connections: Array<{ id: string; name: string; provider: string; model: string; isDefault: boolean }> = [];
-  let selectedConnectionId = '';
-  let selectedStyle: 'diary' | 'monologue' | 'letter' = 'diary';
-  let writing = false;
-  let errorText = '';
-  let copiedId = '';
-  let customArtUrl = '';
-  try { customArtUrl = localStorage.getItem(ART_KEY) || ''; } catch {}
-
   function detectChatIdFromUrl(): string | null {
     const m = location.pathname.match(/\/chats?\/([a-zA-Z0-9_-]+)/);
     return m ? m[1] : null;
   }
 
-  function updatePill() {
+  // ---------- Fine-Grained Updaters (No Full Re-Render / No Blink!) ----------
+  function syncPill() {
     pill.dataset.theme = activeTheme;
     const count = entries.length;
     tab.setBadge?.(count > 0 ? String(count) : null);
-    pill.innerHTML = count > 0
-      ? `<span class="sdry-star">✦</span><span>Diary</span><span class="sdry-cnt">· ${count}</span>`
-      : `<span class="sdry-star">✦</span><span>Diary</span>`;
+    pill.innerHTML = `
+      <span class="sdry-star">✦</span>
+      <span>Diary</span>
+      ${count > 0 ? `<span class="sdry-cnt">· ${count}</span>` : ''}
+      ${hasUnreadAuto ? `<i class="sdry-new-dot"></i>` : ''}
+    `;
     placePill();
   }
 
-  function renderJournal() {
-    updatePill();
-    if (overlay.hidden) return;
+  function syncThemeUI() {
+    bookEl.dataset.theme = activeTheme;
+    overlay.querySelectorAll('[data-theme-pick]').forEach((b) => {
+      b.classList.toggle('on', (b as HTMLElement).dataset.themePick === activeTheme);
+    });
+    syncPill();
+  }
 
-    const charName = chatInfo?.characterName || 'Secret Diary';
-    const avHtml = chatInfo?.characterImageId
-      ? `<img class="sdry-av" src="/api/v1/images/${encodeURIComponent(chatInfo.characterImageId)}" alt="" />`
-      : '';
+  function syncArtUI() {
+    if (customArtUrl) {
+      bookEl.classList.add('has-custom-art');
+      customArtEl.style.backgroundImage = `url('${customArtUrl}')`;
+      clearArtBtn.style.display = 'inline-block';
+    } else {
+      bookEl.classList.remove('has-custom-art');
+      customArtEl.style.backgroundImage = '';
+      clearArtBtn.style.display = 'none';
+    }
+  }
 
-    const artLayer = customArtUrl
-      ? `<div class="sdry-custom-art" style="background-image:url('${esc(customArtUrl)}')"></div>`
-      : activeTheme === 'baroque'
-        ? `<div class="sdry-corner tl"></div><div class="sdry-corner tr"></div><div class="sdry-corner bl"></div><div class="sdry-corner br"></div>`
-        : '';
+  function syncStyleUI() {
+    overlay.querySelectorAll('[data-style]').forEach((b) => {
+      b.classList.toggle('on', (b as HTMLElement).dataset.style === selectedStyle);
+    });
+    styleHintEl.textContent = STYLE_META[selectedStyle].hint;
+    writeBtnEl.textContent = writing ? 'Dipping the Quill…' : STYLE_META[selectedStyle].cta;
+    writeBtnEl.disabled = writing || !connections.length;
+  }
 
-    const themeBarHtml = `
-      <div class="sdry-themes">
-        ${THEMES.map((t) => `<button type="button" class="sdry-theme-btn${activeTheme === t.id ? ' on' : ''}" data-theme-pick="${t.id}">${t.label}</button>`).join('')}
-      </div>
-    `;
+  function syncHeaderUI() {
+    charTitleEl.textContent = chatInfo?.characterName || 'Secret Diary';
+    if (chatInfo?.characterImageId) {
+      avEl.src = `/api/v1/images/${encodeURIComponent(chatInfo.characterImageId)}`;
+      avEl.style.display = 'block';
+    } else {
+      avEl.style.display = 'none';
+    }
+    composerEl.style.display = currentChatId ? 'flex' : 'none';
+  }
 
-    const connOptionsHtml = connections.length
-      ? `
+  function syncConnectionsUI() {
+    if (!connections.length) {
+      connSlotEl.innerHTML = `<div class="sdry-warn">No Lumiverse connections found yet. Add an API connection in <b>Settings → Connections</b> to generate entries.</div>`;
+    } else {
+      connSlotEl.innerHTML = `
         <div class="sdry-conn-wrap">
           <span class="sdry-conn-lbl">Connection Profile</span>
           <select class="sdry-select" id="sdry_conn">
-            <option value="" ${!selectedConnectionId ? 'selected' : ''}>Active / Default Connection</option>
+            <option value="" ${!settings.connectionId ? 'selected' : ''}>Active / Default Connection</option>
             ${connections.map((c) => {
               const sub = c.provider && c.model ? ` (${c.provider} / ${c.model})` : c.model ? ` (${c.model})` : '';
-              return `<option value="${esc(c.id)}" ${selectedConnectionId === c.id ? 'selected' : ''}>${esc(c.name + sub)}${c.isDefault ? ' ★' : ''}</option>`;
+              return `<option value="${esc(c.id)}" ${settings.connectionId === c.id ? 'selected' : ''}>${esc(c.name + sub)}${c.isDefault ? ' ★' : ''}</option>`;
             }).join('')}
           </select>
         </div>
-      `
-      : `<div class="sdry-warn">No Lumiverse connections found yet. Add an API connection in <b>Settings → Connections</b> to generate entries.</div>`;
+      `;
+    }
+    syncStyleUI();
+  }
 
-    const entriesHtml = !currentChatId
-      ? `<div class="sdry-empty">Open a roleplay chat to unlock its private journal pages.</div>`
-      : entries.length
-        ? entries
-            .map((e) => {
-              const styleLabel = e.style === 'monologue' ? 'Unspoken Monologue' : e.style === 'letter' ? 'Unsent Letter' : 'Private Entry';
-              return `
-                <article class="sdry-entry">
-                  <div class="sdry-entry-head">
-                    <div>
-                      <div class="sdry-entry-title">${esc(e.title)}</div>
-                      <div class="sdry-entry-meta">${esc(styleLabel)} · ${esc(formatDate(e.createdAt))}</div>
-                    </div>
-                    <span class="sdry-mood">${esc(e.mood)}</span>
-                  </div>
-                  <div class="sdry-prose">${esc(e.body)}</div>
-                  ${e.unspoken
-                    ? `<div class="sdry-unspoken"><small>Left Unsaid</small>“${esc(e.unspoken)}”</div>`
-                    : ''}
-                  <div class="sdry-entry-foot">
-                    <button type="button" class="sdry-mini-btn" data-copy="${esc(e.id)}">${copiedId === e.id ? 'Copied ✓' : 'Copy'}</button>
-                    <button type="button" class="sdry-mini-btn del" data-del="${esc(e.id)}">Tear Page</button>
-                  </div>
-                </article>
-              `;
-            })
-            .join('')
-        : `<div class="sdry-empty">No pages written yet. After an intense scene, tap <b>Write Diary Entry</b> above to capture what ${esc(charName)} kept hidden.</div>`;
+  function syncAutoUI() {
+    autoToggleEl.classList.toggle('on', settings.autoEnabled);
+    autoBadgeEl.textContent = settings.autoEnabled ? `Every ${settings.autoEvery} msgs` : 'Off';
+    everyInputEl.value = String(settings.autoEvery);
+    autoStyleEl.value = settings.autoStyle;
+    overlay.querySelectorAll('[data-every]').forEach((b) => {
+      b.classList.toggle('on', Number((b as HTMLElement).dataset.every) === settings.autoEvery);
+    });
 
-    overlay.innerHTML = `
-      <div class="sdry-book" data-theme="${activeTheme}">
-        ${artLayer}
-        <div class="sdry-topbar">
-          <div class="sdry-title-wrap">
-            ${avHtml}
-            <div class="sdry-head-txt">
-              <div class="sdry-kicker">Secret Journal</div>
-              <div class="sdry-char-title">${esc(charName)}</div>
+    if (settings.autoEnabled && currentChatId && chatInfo?.messageCount) {
+      const diff = Math.max(0, chatInfo.messageCount - lastAutoAtCount);
+      const remaining = Math.max(1, settings.autoEvery - diff);
+      autoStatusEl.textContent = `Active · Next auto-${STYLE_META[settings.autoStyle].label.toLowerCase()} in ~${remaining} ${remaining === 1 ? 'message' : 'messages'}.`;
+    } else if (settings.autoEnabled) {
+      autoStatusEl.textContent = `Active · Writes a ${STYLE_META[settings.autoStyle].label.toLowerCase()} every ${settings.autoEvery} messages.`;
+    } else {
+      autoStatusEl.textContent = 'Disabled · Entries are only written when you tap the button.';
+    }
+  }
+
+  function syncErrorUI() {
+    if (errorText) {
+      errEl.textContent = errorText;
+      errEl.style.display = 'block';
+    } else {
+      errEl.style.display = 'none';
+    }
+  }
+
+  function renderEntryCard(e: any): string {
+    const st: EntryStyle = e.style === 'monologue' || e.style === 'letter' ? e.style : 'diary';
+    const metaTag = st === 'monologue' ? 'Unspoken Monologue' : st === 'letter' ? 'Unsent Letter' : 'Private Diary';
+    const autoTag = e.auto ? ' · Auto' : '';
+
+    if (st === 'monologue') {
+      return `
+        <article class="sdry-entry is-monologue">
+          <div class="sdry-entry-head">
+            <div>
+              <div class="sdry-entry-title">${esc(e.title)}</div>
+              <div class="sdry-entry-meta">${metaTag}${autoTag} · ${esc(formatDate(e.createdAt))}</div>
             </div>
+            <span class="sdry-mood">${esc(e.mood)}</span>
           </div>
-          <button type="button" class="sdry-close" data-act="close" title="Close">${CLOSE_SVG}</button>
-        </div>
+          <div class="sdry-quote-mark">“</div>
+          <div class="sdry-prose">${esc(e.body)}</div>
+          ${e.unspoken ? `<div class="sdry-unspoken"><small>Held Back</small>${esc(e.unspoken)}</div>` : ''}
+          <div class="sdry-entry-foot">
+            <button type="button" class="sdry-mini-btn" data-copy="${esc(e.id)}">${copiedId === e.id ? 'Copied ✓' : 'Copy'}</button>
+            <button type="button" class="sdry-mini-btn del" data-del="${esc(e.id)}">Erase</button>
+          </div>
+        </article>
+      `;
+    }
 
-        <div class="sdry-body">
-          ${themeBarHtml}
-          ${activeTheme !== 'modern' ? `<div class="sdry-crest-row">${CELESTIAL_CREST_SVG}</div>` : ''}
-
-          ${currentChatId
-            ? `
-              <div class="sdry-composer">
-                ${connOptionsHtml}
-                <div class="sdry-styles">
-                  <button type="button" class="sdry-style-btn${selectedStyle === 'diary' ? ' on' : ''}" data-style="diary">Diary</button>
-                  <button type="button" class="sdry-style-btn${selectedStyle === 'monologue' ? ' on' : ''}" data-style="monologue">Monologue</button>
-                  <button type="button" class="sdry-style-btn${selectedStyle === 'letter' ? ' on' : ''}" data-style="letter">Unsent Letter</button>
-                </div>
-                <button type="button" class="sdry-write-btn" data-act="write" ${writing || !connections.length ? 'disabled' : ''}>
-                  ${writing ? 'Dipping the Quill…' : '✦ Write Diary Entry'}
-                </button>
-              </div>
-            `
-            : ''}
-
-          ${errorText ? `<div class="sdry-err">${esc(errorText)}</div>` : ''}
-          ${entriesHtml}
-
-          <details class="sdry-art-box">
-            <summary>✦ Custom Background Art (Cloud / Cherub Overlay)</summary>
-            <div class="sdry-art-controls">
-              <p>Upload any JPG or PNG frame (like your cloud or cherub art). On light themes white backgrounds blend transparently automatically.</p>
-              <div class="sdry-art-row">
-                <label class="sdry-mini-btn" style="cursor:pointer;">
-                  Choose Image
-                  <input type="file" id="sdry_art_file" accept="image/*" style="display:none;" />
-                </label>
-                ${customArtUrl ? `<button type="button" class="sdry-mini-btn del" data-act="clearArt">Reset to Default</button>` : ''}
-              </div>
+    if (st === 'letter') {
+      return `
+        <article class="sdry-entry is-letter">
+          <div class="sdry-wax-seal" title="Unsent">✦</div>
+          <div class="sdry-entry-head">
+            <div>
+              <div class="sdry-entry-title">${esc(e.title)}</div>
+              <div class="sdry-entry-meta">${metaTag}${autoTag} · ${esc(formatDate(e.createdAt))}</div>
             </div>
-          </details>
+            <span class="sdry-mood">${esc(e.mood)}</span>
+          </div>
+          ${e.salutation ? `<div class="sdry-salutation">${esc(e.salutation)}</div>` : ''}
+          <div class="sdry-prose">${esc(e.body)}</div>
+          ${e.signoff ? `<div class="sdry-signoff">— ${esc(e.signoff)}</div>` : ''}
+          ${e.unspoken ? `<div class="sdry-unspoken"><small>P.S.</small>${esc(e.unspoken)}</div>` : ''}
+          <div class="sdry-entry-foot">
+            <button type="button" class="sdry-mini-btn" data-copy="${esc(e.id)}">${copiedId === e.id ? 'Copied ✓' : 'Copy'}</button>
+            <button type="button" class="sdry-mini-btn del" data-del="${esc(e.id)}">Burn Letter</button>
+          </div>
+        </article>
+      `;
+    }
+
+    return `
+      <article class="sdry-entry is-diary">
+        <div class="sdry-entry-head">
+          <div>
+            <div class="sdry-entry-title">${esc(e.title)}</div>
+            <div class="sdry-entry-meta">${metaTag}${autoTag} · ${esc(formatDate(e.createdAt))}</div>
+          </div>
+          <span class="sdry-mood">${esc(e.mood)}</span>
         </div>
-      </div>
+        <div class="sdry-prose">${esc(e.body)}</div>
+        ${e.unspoken ? `<div class="sdry-unspoken"><small>Left Unsaid</small>“${esc(e.unspoken)}”</div>` : ''}
+        <div class="sdry-entry-foot">
+          <button type="button" class="sdry-mini-btn" data-copy="${esc(e.id)}">${copiedId === e.id ? 'Copied ✓' : 'Copy'}</button>
+          <button type="button" class="sdry-mini-btn del" data-del="${esc(e.id)}">Tear Page</button>
+        </div>
+      </article>
     `;
+  }
+
+  function syncEntriesUI() {
+    if (!currentChatId) {
+      entriesEl.innerHTML = `<div class="sdry-empty">Open a roleplay chat to unlock its private journal pages.</div>`;
+    } else if (!entries.length) {
+      entriesEl.innerHTML = `<div class="sdry-empty">No pages written yet. Tap <b>${esc(STYLE_META[selectedStyle].cta)}</b> above to capture what ${esc(chatInfo?.characterName || 'they')} kept hidden.</div>`;
+    } else {
+      entriesEl.innerHTML = entries.map(renderEntryCard).join('');
+    }
+    syncPill();
+  }
+
+  function syncAll() {
+    syncThemeUI();
+    syncArtUI();
+    syncHeaderUI();
+    syncConnectionsUI();
+    syncAutoUI();
+    syncErrorUI();
+    syncEntriesUI();
+  }
+
+  async function saveSettingsPatch(patch: Partial<typeof settings>) {
+    settings = { ...settings, ...patch };
+    syncAutoUI();
+    try {
+      const res = await rpc('sdry_save_settings', { settings: patch, chatId: currentChatId || '' }, 12000);
+      if (res?.settings) settings = res.settings;
+      if (patch.autoEnabled && chatInfo?.messageCount) {
+        lastAutoAtCount = chatInfo.messageCount;
+      }
+      syncAutoUI();
+    } catch (err: any) {
+      errorText = err?.message || String(err);
+      syncErrorUI();
+    }
   }
 
   async function loadJournal() {
@@ -999,37 +1413,50 @@ export function setup(ctx: any) {
       entries = Array.isArray(res?.entries) ? res.entries : [];
       chatInfo = res?.info || null;
       connections = Array.isArray(res?.connections) ? res.connections : [];
-      if (typeof res?.connectionId === 'string') selectedConnectionId = res.connectionId;
+      if (res?.settings) settings = { ...settings, ...res.settings };
+      if (typeof res?.lastAutoAtCount === 'number') lastAutoAtCount = res.lastAutoAtCount;
       errorText = '';
     } catch (err: any) {
       errorText = err?.message || String(err);
     }
-    renderJournal();
+    syncAll();
   }
 
   function openJournal() {
-    overlay.hidden = false;
-    renderJournal();
+    isOpen = true;
+    hasUnreadAuto = false;
+    overlay.classList.add('open');
+    syncAll();
     void loadJournal();
   }
 
   function closeJournal() {
-    overlay.hidden = true;
+    isOpen = false;
+    overlay.classList.remove('open');
   }
 
+  // ---------- Events ----------
   overlay.addEventListener('click', async (e) => {
     const themeBtn = (e.target as HTMLElement)?.closest?.('[data-theme-pick]') as HTMLElement | null;
     if (themeBtn) {
       activeTheme = themeBtn.dataset.themePick as DiaryTheme;
       try { localStorage.setItem(THEME_KEY, activeTheme); } catch {}
-      renderJournal();
+      syncThemeUI();
       return;
     }
 
     const styleBtn = (e.target as HTMLElement)?.closest?.('[data-style]') as HTMLElement | null;
     if (styleBtn) {
-      selectedStyle = styleBtn.dataset.style as any;
-      renderJournal();
+      selectedStyle = styleBtn.dataset.style as EntryStyle;
+      syncStyleUI();
+      if (!entries.length) syncEntriesUI();
+      return;
+    }
+
+    const everyBtn = (e.target as HTMLElement)?.closest?.('[data-every]') as HTMLElement | null;
+    if (everyBtn) {
+      const n = Number(everyBtn.dataset.every);
+      if (Number.isFinite(n)) void saveSettingsPatch({ autoEvery: n });
       return;
     }
 
@@ -1037,11 +1464,17 @@ export function setup(ctx: any) {
     if (copyBtn) {
       const target = entries.find((x) => x.id === copyBtn.dataset.copy);
       if (target) {
-        const text = `${target.title} (${target.mood})\n\n${target.body}${target.unspoken ? `\n\n“${target.unspoken}”` : ''}`;
-        try { await navigator.clipboard.writeText(text); } catch {}
+        const parts = [
+          `${target.title} (${target.mood})`,
+          target.salutation || '',
+          target.body,
+          target.signoff ? `— ${target.signoff}` : '',
+          target.unspoken ? `“${target.unspoken}”` : '',
+        ].filter(Boolean);
+        try { await navigator.clipboard.writeText(parts.join('\n\n')); } catch {}
         copiedId = target.id;
-        renderJournal();
-        setTimeout(() => { copiedId = ''; if (!overlay.hidden) renderJournal(); }, 1800);
+        copyBtn.textContent = 'Copied ✓';
+        setTimeout(() => { copiedId = ''; copyBtn.textContent = 'Copy'; }, 1800);
       }
       return;
     }
@@ -1052,10 +1485,10 @@ export function setup(ctx: any) {
       try {
         const res = await rpc('sdry_delete', { chatId: currentChatId, entryId }, 15000);
         entries = Array.isArray(res?.entries) ? res.entries : entries.filter((x) => x.id !== entryId);
-        renderJournal();
+        syncEntriesUI();
       } catch (err: any) {
         errorText = err?.message || String(err);
-        renderJournal();
+        syncErrorUI();
       }
       return;
     }
@@ -1068,29 +1501,39 @@ export function setup(ctx: any) {
       return;
     }
 
+    if (actBtn.dataset.act === 'toggleAuto') {
+      void saveSettingsPatch({ autoEnabled: !settings.autoEnabled });
+      return;
+    }
+
     if (actBtn.dataset.act === 'clearArt') {
       customArtUrl = '';
       try { localStorage.removeItem(ART_KEY); } catch {}
-      renderJournal();
+      syncArtUI();
       return;
     }
 
     if (actBtn.dataset.act === 'write' && currentChatId && !writing) {
       writing = true;
       errorText = '';
-      renderJournal();
+      syncErrorUI();
+      syncStyleUI();
       try {
         const res = await rpc(
           'sdry_write',
-          { chatId: currentChatId, style: selectedStyle, connectionId: selectedConnectionId },
+          { chatId: currentChatId, style: selectedStyle, connectionId: settings.connectionId },
           0,
         );
         if (Array.isArray(res?.entries)) entries = res.entries;
+        if (typeof res?.lastAutoAtCount === 'number') lastAutoAtCount = res.lastAutoAtCount;
+        syncEntriesUI();
+        syncAutoUI();
       } catch (err: any) {
         errorText = err?.message || String(err);
+        syncErrorUI();
       } finally {
         writing = false;
-        renderJournal();
+        syncStyleUI();
       }
     }
   });
@@ -1098,8 +1541,16 @@ export function setup(ctx: any) {
   overlay.addEventListener('change', (e) => {
     const target = e.target as HTMLElement;
     if (target?.id === 'sdry_conn') {
-      selectedConnectionId = (target as HTMLSelectElement).value;
-      void rpc('sdry_set_connection', { connectionId: selectedConnectionId }, 10000).catch(() => {});
+      void saveSettingsPatch({ connectionId: (target as HTMLSelectElement).value });
+      return;
+    }
+    if (target?.id === 'sdry_every_input') {
+      const n = Math.max(3, Math.min(100, Math.round(Number((target as HTMLInputElement).value) || 15)));
+      void saveSettingsPatch({ autoEvery: n });
+      return;
+    }
+    if (target?.id === 'sdry_auto_style') {
+      void saveSettingsPatch({ autoStyle: (target as HTMLSelectElement).value as EntryStyle });
       return;
     }
     if (target?.id === 'sdry_art_file') {
@@ -1110,27 +1561,54 @@ export function setup(ctx: any) {
         if (typeof reader.result === 'string') {
           customArtUrl = reader.result;
           try { localStorage.setItem(ART_KEY, customArtUrl); } catch {}
-          renderJournal();
+          syncArtUI();
         }
       };
       reader.readAsDataURL(inp.files[0]);
     }
   });
 
+  // Listen to Lumiverse chat switches and finished generations (for Auto-Write)
   const unsubs: Array<() => void> = [];
   if (typeof ctx.events?.on === 'function') {
-    const u = ctx.events.on('CHAT_SWITCHED', (p: any) => {
+    const u1 = ctx.events.on('CHAT_SWITCHED', (p: any) => {
       currentChatId = p?.chatId || null;
       entries = [];
       chatInfo = null;
+      hasUnreadAuto = false;
       if (currentChatId) void loadJournal();
-      else renderJournal();
+      else syncAll();
     });
-    if (typeof u === 'function') unsubs.push(u);
+    if (typeof u1 === 'function') unsubs.push(u1);
+
+    const u2 = ctx.events.on('GENERATION_ENDED', (p: any) => {
+      const cid = p?.chatId || currentChatId || detectChatIdFromUrl();
+      if (!cid) return;
+      currentChatId = cid;
+      if (!settings.autoEnabled) return;
+
+      void rpc('sdry_check_auto', { chatId: cid }, 0)
+        .then((res) => {
+          if (typeof res?.messageCount === 'number' && chatInfo) {
+            chatInfo.messageCount = res.messageCount;
+          }
+          if (typeof res?.lastAutoAtCount === 'number') {
+            lastAutoAtCount = res.lastAutoAtCount;
+          }
+          if (res?.triggered && Array.isArray(res.entries)) {
+            entries = res.entries;
+            if (!isOpen) hasUnreadAuto = true;
+            syncEntriesUI();
+          }
+          syncAutoUI();
+        })
+        .catch(() => {});
+    });
+    if (typeof u2 === 'function') unsubs.push(u2);
   }
 
   currentChatId = detectChatIdFromUrl();
-  updatePill();
+  syncAll();
   if (currentChatId) void loadJournal();
 
   return () => {
@@ -1145,4 +1623,4 @@ export function setup(ctx: any) {
     styleEl.remove();
     tab.destroy?.();
   };
-  }
+}
