@@ -1,7 +1,8 @@
 /**
  * Secret Diary — Lumiverse Spindle Backend
  *
- * Reads the last ~15 messages of the active chat, generates a private in-character
+ * Reads the last ~15 messages of the active chat, lets the user pick any
+ * configured Lumiverse Connection Profile, generates a private in-character
  * diary entry / unspoken monologue / unsent letter via `spindle.generate.quiet()`,
  * and stores the journal timeline per chat in `spindle.userStorage` without ever
  * touching or polluting the chat transcript.
@@ -25,6 +26,18 @@ interface DiaryEntry {
   messageCountAtTime: number;
 }
 
+interface ConnectionSummary {
+  id: string;
+  name: string;
+  provider: string;
+  model: string;
+  isDefault: boolean;
+}
+
+interface DiarySettings {
+  connectionId: string;
+}
+
 function replyTo(payload: Record<string, unknown>, userId?: string, frontendSessionId?: string) {
   const opts = frontendSessionId ? { frontendSessionId } : undefined;
   spindle.sendToFrontend(payload, userId, opts);
@@ -41,6 +54,43 @@ function cleanProse(raw: string): string {
 
 function storageKey(chatId: string): string {
   return `diaries/${String(chatId).replace(/[^\w.-]/g, '_')}.json`;
+}
+
+async function readSettings(userId?: string): Promise<DiarySettings> {
+  const uOpt = userId ? { userId } : {};
+  const saved = await spindle.userStorage
+    .getJson('settings.json', { fallback: {}, ...uOpt })
+    .catch(() => ({}));
+  return {
+    connectionId: typeof saved?.connectionId === 'string' ? saved.connectionId : '',
+  };
+}
+
+async function saveSettings(patch: Partial<DiarySettings>, userId?: string): Promise<DiarySettings> {
+  const uOpt = userId ? { userId } : {};
+  const prev = await readSettings(userId);
+  const next: DiarySettings = { ...prev, ...patch };
+  await spindle.userStorage.setJson('settings.json', next, { ...uOpt });
+  return next;
+}
+
+async function listConnections(userId?: string): Promise<ConnectionSummary[]> {
+  try {
+    const raw = await spindle.connections.list(userId);
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .filter((c: any) => c && c.id)
+      .map((c: any) => ({
+        id: String(c.id),
+        name: String(c.name || c.model || 'Connection').trim(),
+        provider: String(c.provider || '').trim(),
+        model: String(c.model || '').trim(),
+        isDefault: Boolean(c.is_default ?? c.isDefault),
+      }));
+  } catch (err) {
+    spindle.log?.warn?.('[Secret Diary] Could not list connections:', err);
+    return [];
+  }
 }
 
 async function readEntries(chatId: string, userId?: string): Promise<DiaryEntry[]> {
@@ -95,7 +145,7 @@ function parseDiaryJson(rawText: string, fallbackName: string): { title: string;
       const obj = JSON.parse(cleaned.slice(a, b + 1));
       if (obj && typeof obj.body === 'string' && obj.body.trim()) {
         return {
-          title: String(obj.title || `After tonight`).trim().slice(0, 64),
+          title: String(obj.title || 'After tonight').trim().slice(0, 64),
           mood: String(obj.mood || 'Restless').trim().slice(0, 28),
           body: String(obj.body).trim(),
           unspoken: String(obj.unspoken || '').trim().slice(0, 220),
@@ -117,10 +167,28 @@ function parseDiaryJson(rawText: string, fallbackName: string): { title: string;
 async function generateDiaryEntry(
   chatId: string,
   style: 'diary' | 'monologue' | 'letter',
+  requestedConnectionId: string,
   userId?: string,
 ): Promise<DiaryEntry> {
   const uOpt = userId ? { userId } : {};
-  const info = await getChatContextInfo(chatId, userId);
+  const [info, connections, settings] = await Promise.all([
+    getChatContextInfo(chatId, userId),
+    listConnections(userId),
+    readSettings(userId),
+  ]);
+
+  if (!connections.length) {
+    throw new Error('No Lumiverse connection profiles found. Add an API connection in Lumiverse Settings → Connections first.');
+  }
+
+  let chosenConnId = requestedConnectionId || settings.connectionId || '';
+  if (chosenConnId && !connections.some((c) => c.id === chosenConnId)) {
+    chosenConnId = '';
+  }
+  // If user left it on "Default" and none is marked default, fall back to their first connection
+  if (!chosenConnId && !connections.some((c) => c.isDefault)) {
+    chosenConnId = connections[0].id;
+  }
 
   let messages: any[] = [];
   try {
@@ -173,12 +241,13 @@ Rules:
   const result = await spindle.generate.quiet({
     messages: [{ role: 'user', content: prompt }],
     parameters: { temperature: 0.85 },
+    ...(chosenConnId ? { connection_id: chosenConnId } : {}),
     ...uOpt,
   });
 
   const raw = String(result?.content || '').trim();
   if (!raw) {
-    throw new Error('The model returned an empty response. Check your active Lumiverse connection.');
+    throw new Error('The model returned an empty response. Try picking another Connection Profile above.');
   }
 
   const parsed = parseDiaryJson(raw, info.characterName);
@@ -217,15 +286,27 @@ spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionI
     switch (payload.type) {
       case 'sdry_load': {
         const chatId = String(payload.chatId || '');
+        const [connections, settings] = await Promise.all([
+          listConnections(userId),
+          readSettings(userId),
+        ]);
+
         if (!chatId) {
-          ok({ empty: true, entries: [], info: null });
+          ok({ empty: true, entries: [], info: null, connections, connectionId: settings.connectionId });
           break;
         }
         const [entries, info] = await Promise.all([
           readEntries(chatId, userId),
           getChatContextInfo(chatId, userId),
         ]);
-        ok({ empty: false, entries, info });
+        ok({ empty: false, entries, info, connections, connectionId: settings.connectionId });
+        break;
+      }
+
+      case 'sdry_set_connection': {
+        const connectionId = String(payload.connectionId || '');
+        const saved = await saveSettings({ connectionId }, userId);
+        ok({ connectionId: saved.connectionId });
         break;
       }
 
@@ -233,7 +314,8 @@ spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionI
         const chatId = String(payload.chatId || '');
         if (!chatId) throw new Error('Open a chat first to write a diary entry.');
         const style = payload.style === 'monologue' || payload.style === 'letter' ? payload.style : 'diary';
-        const entry = await generateDiaryEntry(chatId, style, userId);
+        const connectionId = String(payload.connectionId || '');
+        const entry = await generateDiaryEntry(chatId, style, connectionId, userId);
         const entries = await readEntries(chatId, userId);
         ok({ entry, entries });
         break;
