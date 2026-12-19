@@ -1,9 +1,10 @@
 /**
- * Secret Diary — Lumiverse Spindle Frontend (v1.1.0)
+ * Secret Diary — Lumiverse Spindle Frontend (v1.2.0)
  *
  * - Lives directly in the Chat Composer bar via `ctx.ui.registerInputBarAction` (zero sidebar tabs!)
  * - Optional floating mini-pill (default Off, toggleable inside Diary Settings)
  * - Pure, uncluttered journal view with a clean gear (⚙) button in the header to flip into Settings
+ * - 4 themes (Baroque, Modern, Noir, Rose) + true-black (#000000) AMOLED mode for every theme
  * - Book Page-Turn mode (with swipe gestures & chapter pills) + Scroll mode + Roman-numeral Chapters
  * - Prompt Injection toggle (Found the Diary / Private Continuity) + 1-tap 📌 Pin to Prompt per entry
  */
@@ -23,7 +24,7 @@ const CLOSE_SVG =
 const GEAR_SVG =
   '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
   '<circle cx="12" cy="12" r="3"/>' +
-  '<path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>' +
+  '<path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>' +
   '</svg>';
 
 const BOOK_ICON_SVG =
@@ -160,6 +161,32 @@ const STYLE_CSS = `
 #sdry_pill[data-theme="rose"] .sdry-star { color: #be5d7b !important; }
 #sdry_pill[data-theme="rose"] .sdry-cnt { color: #9d4560 !important; }
 
+/* AMOLED True-Black Pill Overrides (all 4 themes) */
+#sdry_pill[data-amoled="1"] {
+  background: #000000 !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.85) !important;
+}
+#sdry_pill[data-theme="baroque"][data-amoled="1"] {
+  border-color: rgba(212, 175, 106, 0.62) !important;
+  color: #f3ead8 !important;
+}
+#sdry_pill[data-theme="baroque"][data-amoled="1"] .sdry-star { color: #d4af6a !important; }
+#sdry_pill[data-theme="baroque"][data-amoled="1"] .sdry-cnt { color: #7bb3c9 !important; }
+#sdry_pill[data-theme="modern"][data-amoled="1"] {
+  border-color: rgba(255, 255, 255, 0.18) !important;
+  color: #ffffff !important;
+}
+#sdry_pill[data-theme="noir"][data-amoled="1"] {
+  border-color: rgba(200, 169, 110, 0.58) !important;
+  color: #f4ebd9 !important;
+}
+#sdry_pill[data-theme="rose"][data-amoled="1"] {
+  border-color: rgba(226, 141, 168, 0.6) !important;
+  color: #faeef2 !important;
+}
+#sdry_pill[data-theme="rose"][data-amoled="1"] .sdry-star { color: #e28da8 !important; }
+#sdry_pill[data-theme="rose"][data-amoled="1"] .sdry-cnt { color: #f4a9c0 !important; }
+
 /* ---------- Pure Diary Overlay ---------- */
 #sdry_overlay {
   position: fixed !important;
@@ -175,7 +202,10 @@ const STYLE_CSS = `
   box-sizing: border-box !important;
   opacity: 0 !important;
   pointer-events: none !important;
-  transition: opacity 0.22s ease !important;
+  transition: opacity 0.22s ease, background 0.25s ease !important;
+}
+#sdry_overlay[data-amoled="1"] {
+  background: rgba(0, 0, 0, 0.86) !important;
 }
 #sdry_overlay.open {
   opacity: 1 !important;
@@ -213,7 +243,7 @@ const STYLE_CSS = `
   }
 }
 
-/* ---------- 4 Theme Palettes ---------- */
+/* ---------- 4 Theme Palettes (Standard) ---------- */
 #sdry_overlay .sdry-book[data-theme="baroque"] {
   --sdry-bg: radial-gradient(ellipse at 50% 0%, rgba(255, 252, 245, 0.72) 0%, transparent 65%), linear-gradient(180deg, #f7f1e3 0%, #efe4cf 52%, #e9dbc1 100%);
   --sdry-border: #b68d40;
@@ -235,6 +265,7 @@ const STYLE_CSS = `
   --sdry-unspoken-bg: rgba(182, 141, 64, 0.1);
   --sdry-unspoken-bar: #b68d40;
   --sdry-input-bg: rgba(255, 252, 246, 0.88);
+  --sdry-rule-line: rgba(182, 141, 64, 0.12);
   --sdry-seal: #8f2d34;
   --sdry-crest-color: #9e7430;
   --sdry-crest-bg: #f3e6cf;
@@ -264,6 +295,7 @@ const STYLE_CSS = `
   --sdry-unspoken-bg: rgba(244, 114, 182, 0.09);
   --sdry-unspoken-bar: #f472b6;
   --sdry-input-bg: rgba(0, 0, 0, 0.35);
+  --sdry-rule-line: rgba(165, 180, 252, 0.09);
   --sdry-seal: #ec4899;
   --sdry-crest-color: #a5b4fc;
   --sdry-crest-bg: #161621;
@@ -293,6 +325,7 @@ const STYLE_CSS = `
   --sdry-unspoken-bg: rgba(200, 169, 110, 0.08);
   --sdry-unspoken-bar: #c8a96e;
   --sdry-input-bg: rgba(0, 0, 0, 0.45);
+  --sdry-rule-line: rgba(200, 169, 110, 0.1);
   --sdry-seal: #7f2930;
   --sdry-crest-color: #c8a96e;
   --sdry-crest-bg: #111015;
@@ -322,6 +355,7 @@ const STYLE_CSS = `
   --sdry-unspoken-bg: rgba(181, 88, 119, 0.08);
   --sdry-unspoken-bar: #b55877;
   --sdry-input-bg: rgba(255, 255, 255, 0.88);
+  --sdry-rule-line: rgba(181, 88, 119, 0.12);
   --sdry-seal: #9d3c5b;
   --sdry-crest-color: #b55877;
   --sdry-crest-bg: #fdf5f7;
@@ -329,6 +363,116 @@ const STYLE_CSS = `
   --sdry-font-head: "Cinzel", Georgia, serif;
   --sdry-font-body: "Cormorant Garamond", Georgia, serif;
   --sdry-prose-size: 17px;
+}
+
+/* ---------- AMOLED True-Black (#000000) Variants for Every Theme ---------- */
+#sdry_overlay .sdry-book[data-theme="baroque"][data-amoled="1"] {
+  --sdry-bg: #000000;
+  --sdry-border: rgba(212, 175, 106, 0.56);
+  --sdry-shadow: 0 24px 70px rgba(0, 0, 0, 0.96), inset 0 0 0 4px #000000, inset 0 0 0 5px rgba(212, 175, 106, 0.24);
+  --sdry-text: #f3ead8;
+  --sdry-muted: rgba(243, 234, 216, 0.58);
+  --sdry-kicker: #7bb3c9;
+  --sdry-card: #050505;
+  --sdry-card-border: rgba(212, 175, 106, 0.28);
+  --sdry-chip-bg: #080808;
+  --sdry-chip-on-bg: linear-gradient(135deg, #2d4e5e, #1d3642);
+  --sdry-chip-on-txt: #f7f1e3;
+  --sdry-cta-bg: linear-gradient(135deg, #d4af6a 0%, #b08438 100%);
+  --sdry-cta-txt: #000000;
+  --sdry-cta-border: #e5c687;
+  --sdry-mood-bg: rgba(123, 179, 201, 0.12);
+  --sdry-mood-border: rgba(123, 179, 201, 0.36);
+  --sdry-mood-txt: #a6d3e6;
+  --sdry-unspoken-bg: rgba(212, 175, 106, 0.08);
+  --sdry-unspoken-bar: #d4af6a;
+  --sdry-input-bg: #000000;
+  --sdry-rule-line: rgba(212, 175, 106, 0.11);
+  --sdry-seal: #992d35;
+  --sdry-crest-color: #d4af6a;
+  --sdry-crest-bg: #000000;
+  --sdry-crest-moon: #7bb3c9;
+}
+#sdry_overlay .sdry-book[data-theme="modern"][data-amoled="1"] {
+  --sdry-bg: #000000;
+  --sdry-border: rgba(255, 255, 255, 0.16);
+  --sdry-shadow: 0 24px 70px rgba(0, 0, 0, 0.96);
+  --sdry-text: #ffffff;
+  --sdry-muted: rgba(255, 255, 255, 0.54);
+  --sdry-kicker: #a5b4fc;
+  --sdry-card: #060608;
+  --sdry-card-border: rgba(255, 255, 255, 0.11);
+  --sdry-chip-bg: #0a0a0e;
+  --sdry-chip-on-bg: linear-gradient(135deg, rgba(129, 140, 248, 0.34), rgba(244, 114, 182, 0.3));
+  --sdry-chip-on-txt: #ffffff;
+  --sdry-cta-bg: linear-gradient(135deg, #818cf8 0%, #f472b6 100%);
+  --sdry-cta-txt: #000000;
+  --sdry-cta-border: transparent;
+  --sdry-mood-bg: rgba(129, 140, 248, 0.14);
+  --sdry-mood-border: rgba(129, 140, 248, 0.36);
+  --sdry-mood-txt: #c7d2fe;
+  --sdry-unspoken-bg: rgba(244, 114, 182, 0.08);
+  --sdry-unspoken-bar: #f472b6;
+  --sdry-input-bg: #000000;
+  --sdry-rule-line: rgba(255, 255, 255, 0.07);
+  --sdry-seal: #ec4899;
+  --sdry-crest-color: #a5b4fc;
+  --sdry-crest-bg: #000000;
+  --sdry-crest-moon: #f472b6;
+}
+#sdry_overlay .sdry-book[data-theme="noir"][data-amoled="1"] {
+  --sdry-bg: #000000;
+  --sdry-border: rgba(200, 169, 110, 0.52);
+  --sdry-shadow: 0 24px 70px rgba(0, 0, 0, 0.98), inset 0 0 0 4px #000000, inset 0 0 0 5px rgba(200, 169, 110, 0.22);
+  --sdry-text: #f4ebd9;
+  --sdry-muted: rgba(244, 235, 217, 0.52);
+  --sdry-kicker: #c8a96e;
+  --sdry-card: #040404;
+  --sdry-card-border: rgba(200, 169, 110, 0.24);
+  --sdry-chip-bg: #080808;
+  --sdry-chip-on-bg: rgba(200, 169, 110, 0.24);
+  --sdry-chip-on-txt: #faeed5;
+  --sdry-cta-bg: linear-gradient(135deg, #c8a96e 0%, #9f7d41 100%);
+  --sdry-cta-txt: #000000;
+  --sdry-cta-border: #d8be88;
+  --sdry-mood-bg: rgba(200, 169, 110, 0.11);
+  --sdry-mood-border: rgba(200, 169, 110, 0.36);
+  --sdry-mood-txt: #e6cb95;
+  --sdry-unspoken-bg: rgba(200, 169, 110, 0.07);
+  --sdry-unspoken-bar: #c8a96e;
+  --sdry-input-bg: #000000;
+  --sdry-rule-line: rgba(200, 169, 110, 0.09);
+  --sdry-seal: #7f2930;
+  --sdry-crest-color: #c8a96e;
+  --sdry-crest-bg: #000000;
+  --sdry-crest-moon: #c8a96e;
+}
+#sdry_overlay .sdry-book[data-theme="rose"][data-amoled="1"] {
+  --sdry-bg: #000000;
+  --sdry-border: rgba(226, 141, 168, 0.52);
+  --sdry-shadow: 0 24px 70px rgba(0, 0, 0, 0.96), inset 0 0 0 4px #000000, inset 0 0 0 5px rgba(226, 141, 168, 0.22);
+  --sdry-text: #faeef2;
+  --sdry-muted: rgba(250, 238, 242, 0.56);
+  --sdry-kicker: #e28da8;
+  --sdry-card: #060405;
+  --sdry-card-border: rgba(226, 141, 168, 0.26);
+  --sdry-chip-bg: #0a0608;
+  --sdry-chip-on-bg: linear-gradient(135deg, #c25e7f, #943d5a);
+  --sdry-chip-on-txt: #fff7f9;
+  --sdry-cta-bg: linear-gradient(135deg, #e28da8 0%, #bf6280 100%);
+  --sdry-cta-txt: #000000;
+  --sdry-cta-border: #f0adc2;
+  --sdry-mood-bg: rgba(226, 141, 168, 0.13);
+  --sdry-mood-border: rgba(226, 141, 168, 0.36);
+  --sdry-mood-txt: #f5b6cb;
+  --sdry-unspoken-bg: rgba(226, 141, 168, 0.08);
+  --sdry-unspoken-bar: #e28da8;
+  --sdry-input-bg: #000000;
+  --sdry-rule-line: rgba(226, 141, 168, 0.1);
+  --sdry-seal: #b53b60;
+  --sdry-crest-color: #e28da8;
+  --sdry-crest-bg: #000000;
+  --sdry-crest-moon: #e28da8;
 }
 
 #sdry_overlay .sdry-book {
@@ -348,6 +492,7 @@ const STYLE_CSS = `
   transition: opacity 0.3s ease !important;
 }
 #sdry_overlay .sdry-book[data-theme="baroque"]:not(.has-custom-art) .sdry-corners { opacity: 0.9 !important; }
+#sdry_overlay .sdry-book[data-theme="baroque"][data-amoled="1"]:not(.has-custom-art) .sdry-corners { opacity: 0.42 !important; }
 #sdry_overlay .sdry-corner {
   position: absolute !important;
   width: 150px !important;
@@ -373,7 +518,8 @@ const STYLE_CSS = `
 }
 #sdry_overlay .sdry-book.has-custom-art .sdry-custom-art { opacity: 0.85 !important; }
 #sdry_overlay .sdry-book.has-custom-art[data-theme="modern"] .sdry-custom-art,
-#sdry_overlay .sdry-book.has-custom-art[data-theme="noir"] .sdry-custom-art {
+#sdry_overlay .sdry-book.has-custom-art[data-theme="noir"] .sdry-custom-art,
+#sdry_overlay .sdry-book.has-custom-art[data-amoled="1"] .sdry-custom-art {
   mix-blend-mode: screen !important;
   opacity: 0.22 !important;
 }
@@ -805,7 +951,7 @@ const STYLE_CSS = `
     to bottom,
     transparent 0,
     transparent 26px,
-    rgba(182, 141, 64, 0.1) 27px
+    var(--sdry-rule-line, rgba(182, 141, 64, 0.1)) 27px
   ) !important;
   line-height: 27px !important;
 }
@@ -1000,6 +1146,7 @@ const POS_KEY = 'sdry_pill_pos_v1';
 const HIDE_KEY = 'sdry_pill_hidden_v2';
 const ART_KEY = 'sdry_custom_art_v1';
 const THEME_KEY = 'sdry_theme_v1';
+const AMOLED_KEY = 'sdry_amoled_v1';
 const VIEW_KEY = 'sdry_view_mode_v1';
 const CHAPTER_KEY = 'sdry_chapter_size_v1';
 
@@ -1052,6 +1199,11 @@ export function setup(ctx: any) {
   try {
     const saved = localStorage.getItem(THEME_KEY) as DiaryTheme | null;
     if (saved && THEMES.some((t) => t.id === saved)) activeTheme = saved;
+  } catch {}
+
+  let amoledMode = false;
+  try {
+    amoledMode = localStorage.getItem(AMOLED_KEY) === '1';
   } catch {}
 
   let viewMode: ViewMode = 'pages';
@@ -1113,6 +1265,7 @@ export function setup(ctx: any) {
   pill.type = 'button';
   pill.title = 'Open Secret Diary';
   pill.dataset.theme = activeTheme;
+  pill.dataset.amoled = amoledMode ? '1' : '0';
   pill.hidden = pillHidden;
   document.body.appendChild(pill);
 
@@ -1164,8 +1317,9 @@ export function setup(ctx: any) {
   document.getElementById('sdry_overlay')?.remove();
   const overlay = document.createElement('div');
   overlay.id = 'sdry_overlay';
+  overlay.dataset.amoled = amoledMode ? '1' : '0';
   overlay.innerHTML = `
-    <div class="sdry-book" id="sdry_book" data-theme="${activeTheme}">
+    <div class="sdry-book" id="sdry_book" data-theme="${activeTheme}" data-amoled="${amoledMode ? '1' : '0'}">
       <div class="sdry-corners">
         <div class="sdry-corner tl"></div>
         <div class="sdry-corner tr"></div>
@@ -1273,6 +1427,7 @@ export function setup(ctx: any) {
   // ---------- Fine-Grained UI Sync ----------
   function syncPillAndComposer() {
     pill.dataset.theme = activeTheme;
+    pill.dataset.amoled = amoledMode ? '1' : '0';
     const count = entries.length;
     if (composerAction?.setLabel) {
       const tags: string[] = [];
@@ -1290,7 +1445,10 @@ export function setup(ctx: any) {
   }
 
   function syncThemeUI() {
+    const amoledFlag = amoledMode ? '1' : '0';
     bookEl.dataset.theme = activeTheme;
+    bookEl.dataset.amoled = amoledFlag;
+    overlay.dataset.amoled = amoledFlag;
     syncPillAndComposer();
   }
 
@@ -1421,6 +1579,11 @@ export function setup(ctx: any) {
             ${THEMES.map((t) => `<button type="button" class="sdry-set-chip${activeTheme === t.id ? ' on' : ''}" data-set-theme="${t.id}">${t.label}</button>`).join('')}
           </div>
         </div>
+        <div class="sdry-set-row">
+          <span class="sdry-set-lbl">AMOLED True Black</span>
+          <button type="button" class="sdry-switch${amoledMode ? ' on' : ''}" data-set-act="toggleAmoled" aria-label="Toggle AMOLED True Black"></button>
+        </div>
+        <p class="sdry-set-note">Pure #000000 canvas tailored to your active theme — saves OLED battery and cuts night glare.</p>
         <div class="sdry-set-field">
           <span class="sdry-set-lbl">Reading Mode</span>
           <div class="sdry-seg2">
@@ -1801,6 +1964,11 @@ export function setup(ctx: any) {
         void saveInjectPatch({ pinnedIds: [] });
       } else if (a === 'toggleAuto') {
         void saveSettingsPatch({ autoEnabled: !settings.autoEnabled });
+      } else if (a === 'toggleAmoled') {
+        amoledMode = !amoledMode;
+        try { localStorage.setItem(AMOLED_KEY, amoledMode ? '1' : '0'); } catch {}
+        syncThemeUI();
+        renderSettingsPane();
       } else if (a === 'togglePill') {
         pillHidden = !pillHidden;
         pill.hidden = pillHidden;
@@ -2017,4 +2185,4 @@ export function setup(ctx: any) {
     overlay.remove();
     styleEl.remove();
   };
-                   }
+}
